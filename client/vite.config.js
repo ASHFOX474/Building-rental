@@ -70,9 +70,10 @@ function inProcessApiPlugin() {
 }
 
 /**
- * Dev-only fallback replacing `__ORIGIN__` in `index.html` with the local Vite dev URL.
- * Production builds (`vite build`) keep `__ORIGIN__` intact so `server/prodServer.js`
- * injects the live `https://<host>` dynamically for Facebook/WhatsApp/Instagram scrapers.
+ * Dev-only fallback replacing `__ORIGIN__` in `index.html` with the local Vite dev URL,
+ * and swapping to the Admin PWA manifest + title when loading `/admin` directly in dev.
+ * Production builds (`vite build`) keep `__ORIGIN__` and `/site.webmanifest` intact so
+ * `server/prodServer.js` injects them dynamically per request.
  */
 function devOriginMetaPlugin() {
   return {
@@ -82,7 +83,20 @@ function devOriginMetaPlugin() {
       const host = ctx?.server?.config?.server?.host;
       const port = ctx?.server?.config?.server?.port || 5173;
       const devHost = typeof host === 'string' && host !== '0.0.0.0' ? host : 'localhost';
-      return html.replaceAll('__ORIGIN__', `http://${devHost}:${port}`);
+      let result = html.replaceAll('__ORIGIN__', `http://${devHost}:${port}`);
+
+      const reqPath = (ctx?.originalUrl || '').split('?')[0];
+      if (reqPath === '/admin' || reqPath.startsWith('/admin/')) {
+        result = result
+          .replace('href="/site.webmanifest"', 'href="/admin.webmanifest"')
+          .replace(
+            '<meta name="apple-mobile-web-app-title" content="মনি লজ" />',
+            '<meta name="apple-mobile-web-app-title" content="মনি লজ অ্যাডমিন" />'
+          )
+          .replace(/<title>[\s\S]*?<\/title>/, '<title>মনি লজ — অ্যাডমিন (ভাড়ার খাতা)</title>');
+      }
+
+      return result;
     },
   };
 }
