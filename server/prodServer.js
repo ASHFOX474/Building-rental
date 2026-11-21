@@ -75,7 +75,11 @@ app.use(
   express.static(DIST_DIR, {
     index: false,
     setHeaders(res, filePath) {
-      if (filePath.endsWith('.html') || filePath.endsWith(`${path.sep}sw.js`)) {
+      if (
+        filePath.endsWith('.html') ||
+        filePath.endsWith(`${path.sep}sw.js`) ||
+        filePath.endsWith('.webmanifest')
+      ) {
         res.setHeader('Cache-Control', 'no-cache');
       } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
         res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
@@ -118,6 +122,7 @@ function resolveRequestOrigin(req) {
 // 4. Catch-all SPA fallback (Express 4 & Express 5 compatible regex) for all non-`/api` routes
 //    Replaces `__ORIGIN__` dynamically with the live request origin (`https://<host>`)
 //    so Facebook, WhatsApp, Messenger, and Instagram scrapers receive valid absolute URLs.
+//    On `/admin*` routes, injects the separate Admin PWA manifest and Bangla Admin title.
 app.get(/^(?!\/api(?:\/|$)).*/, (req, res) => {
   const template = readIndexHtmlTemplate();
   if (!template) {
@@ -126,7 +131,18 @@ app.get(/^(?!\/api(?:\/|$)).*/, (req, res) => {
     );
   }
   const origin = resolveRequestOrigin(req);
-  const html = template.replaceAll('__ORIGIN__', origin);
+  let html = template.replaceAll('__ORIGIN__', origin);
+
+  if (req.path === '/admin' || req.path.startsWith('/admin/')) {
+    html = html
+      .replace('href="/site.webmanifest"', 'href="/admin.webmanifest"')
+      .replace(
+        '<meta name="apple-mobile-web-app-title" content="মনি লজ" />',
+        '<meta name="apple-mobile-web-app-title" content="মনি লজ অ্যাডমিন" />'
+      )
+      .replace(/<title>[\s\S]*?<\/title>/, '<title>মনি লজ — অ্যাডমিন (ভাড়ার খাতা)</title>');
+  }
+
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.setHeader('Cache-Control', 'no-cache');
   return res.send(html);
