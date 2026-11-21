@@ -1,0 +1,86 @@
+/* ==========================================================================
+   WordPress-Style Admin Return Bar (Visible ONLY on public pages when logged in)
+   ========================================================================== */
+
+.admin-return-bar {
+  position: sticky;
+  top: 0;
+  z-index: 1000;
+  width: 100%;
+  background: #1f2421;
+  border-bottom: 2.5px solid var(--terracotta, #c85a32);
+  box-shadow: 0 4px 14px rgba(31, 36, 33, 0.22);
+}
+
+.admin-return-bar__inner {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: calc(7px + env(safe-area-inset-top, 0px)) 16px 7px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.admin-return-bar__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #faf7f2;
+  font-family: var(--font-heading, 'Hind Siliguri', sans-serif);
+  font-size: 15.5px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.admin-return-bar__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 6px 14px;
+  border: 1.5px solid rgba(255, 255, 255, 0.28);
+  border-radius: 10px;
+  background: var(--terracotta, #c85a32);
+  color: #ffffff;
+  font-family: var(--font-heading, 'Hind Siliguri', sans-serif);
+  font-size: 15px;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color 0.14s ease, transform 0.1s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.admin-return-bar__btn:hover {
+  background: #ad4823;
+}
+
+.admin-return-bar__btn:active {
+  transform: translateY(1px);
+}
+
+.admin-return-bar__btn:focus-visible {
+  outline: 2.5px solid #f59e0b;
+  outline-offset: 2px;
+}
+
+@media (max-width: 768px) {
+  .admin-return-bar__inner {
+    padding: calc(6px + env(safe-area-inset-top, 0px)) 10px 6px;
+    gap: 8px;
+  }
+
+  .admin-return-bar__label {
+    font-size: 13.5px;
+  }
+
+  .admin-return-bar__btn {
+    min-height: 38px;
+    padding: 6px 11px;
+    font-size: 13.5px;
+    border-radius: 9px;
+  }
+}
