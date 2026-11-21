@@ -1,33 +1,17 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import AdminPinLogin from '../../components/admin/AdminPinLogin.jsx';
 import RentLedgerTab from '../../components/admin/RentLedgerTab.jsx';
 import ToLetMediaTab from '../../components/admin/ToLetMediaTab.jsx';
 import BuildingSettingsTab from '../../components/admin/BuildingSettingsTab.jsx';
 import { useBuilding } from '../../context/BuildingContext.jsx';
+import {
+  isAdminAuthenticated,
+  setAdminAuthenticated,
+  clearAdminAuthenticated,
+  subscribeAdminAuth,
+} from '../../lib/adminAuth.js';
 import '../../components/admin/admin.css';
-
-const ADMIN_AUTH_KEY = 'moni_lodge_admin_unlocked_v1';
-const REMEMBER_DEVICE_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
-
-function isInitiallyUnlocked() {
-  try {
-    if (sessionStorage.getItem(ADMIN_AUTH_KEY) === 'true') {
-      return true;
-    }
-    const raw = localStorage.getItem(ADMIN_AUTH_KEY);
-    if (!raw) return false;
-    if (raw === 'true') return true;
-    const parsed = JSON.parse(raw);
-    if (parsed?.unlocked && (!parsed.expiresAt || Date.now() < parsed.expiresAt)) {
-      return true;
-    }
-    localStorage.removeItem(ADMIN_AUTH_KEY);
-    return false;
-  } catch {
-    return false;
-  }
-}
 
 const ADMIN_TABS = [
   {
@@ -52,42 +36,33 @@ const ADMIN_TABS = [
 
 /**
  * Private Family Admin Panel (/admin)
- * Part 1: PIN Pad Login, 3-Tab Header Navigation, and Tab 1 (Monthly Rent Ledger).
- * Part 2: Tab 2 (Live To-Let Switch & Google Drive Room-by-Room Media Manager).
+ * Defaults to Tab 1 ("১. ভাড়ার খাতা") and persists login in localStorage until explicit logout.
  */
 export default function AdminDashboardPage() {
   const { building } = useBuilding();
-  const [unlocked, setUnlocked] = useState(isInitiallyUnlocked);
+  const [unlocked, setUnlocked] = useState(isAdminAuthenticated);
   const [activeTab, setActiveTab] = useState('ledger');
   const [preselectedUnitId, setPreselectedUnitId] = useState('E1');
 
-  const handleUnlock = (rememberDevice) => {
-    setUnlocked(true);
-    try {
-      if (rememberDevice) {
-        localStorage.setItem(
-          ADMIN_AUTH_KEY,
-          JSON.stringify({
-            unlocked: true,
-            expiresAt: Date.now() + REMEMBER_DEVICE_TTL_MS,
-          })
-        );
-      } else {
-        sessionStorage.setItem(ADMIN_AUTH_KEY, 'true');
+  useEffect(() => {
+    return subscribeAdminAuth((isAuthed) => {
+      setUnlocked(isAuthed);
+      if (!isAuthed) {
+        setActiveTab('ledger');
       }
-    } catch {
-      // ignore storage errors
-    }
+    });
+  }, []);
+
+  const handleUnlock = () => {
+    setAdminAuthenticated();
+    setActiveTab('ledger');
+    setUnlocked(true);
   };
 
   const handleLogout = () => {
+    clearAdminAuthenticated();
+    setActiveTab('ledger');
     setUnlocked(false);
-    try {
-      localStorage.removeItem(ADMIN_AUTH_KEY);
-      sessionStorage.removeItem(ADMIN_AUTH_KEY);
-    } catch {
-      // ignore
-    }
   };
 
   const handleJumpToToLet = (unitId) => {

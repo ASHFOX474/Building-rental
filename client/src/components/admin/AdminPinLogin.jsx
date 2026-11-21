@@ -11,7 +11,6 @@ export default function AdminPinLogin({ onUnlock }) {
   const { adminPin, dbStatus, refreshFromDb } = useBuilding();
   const [inputVal, setInputVal] = useState('');
   const [showSecret, setShowSecret] = useState(false);
-  const [rememberDevice, setRememberDevice] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
   const [checking, setChecking] = useState(false);
   const [shakeKey, setShakeKey] = useState(0);
@@ -48,7 +47,7 @@ export default function AdminPinLogin({ onUnlock }) {
       toAsciiDigits(entered) === toAsciiDigits(storedPin);
 
     if (matches) {
-      onUnlock(rememberDevice);
+      onUnlock();
     } else {
       setErrorMsg('❌ পিন বা পাসওয়ার্ড সঠিক নয়! অনুগ্রহ করে আবার চেষ্টা করুন।');
       setShakeKey((k) => k + 1);
@@ -116,19 +115,10 @@ export default function AdminPinLogin({ onUnlock }) {
           >
             {checking ? '⏳ যাচাই করা হচ্ছে...' : '🔓 প্রবেশ করুন'}
           </button>
-
-          <label className="adm-remember-row">
-            <input
-              type="checkbox"
-              checked={rememberDevice}
-              onChange={(e) => setRememberDevice(e.target.checked)}
-            />
-            <span>এই ডিভাইসে লগইন মনে রাখুন</span>
-          </label>
         </form>
 
         <p className="adm-pin-hint">
-          শুধুমাত্র ভবন মালিক ও পরিবারের সদস্যদের ব্যবহারের জন্য
+          লগআউট না করা পর্যন্ত এই ডিভাইসে লগইন সেভ থাকবে • শুধুমাত্র ভবন মালিক ও পরিবারের সদস্যদের জন্য
         </p>
       </section>
     </div>
