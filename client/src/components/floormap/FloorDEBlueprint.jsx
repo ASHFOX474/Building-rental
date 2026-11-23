@@ -42,13 +42,13 @@ export default function FloorDEBlueprint({ floor }) {
   const u1VerandaFill = u1Available ? '#E2F1E7' : '#E3DDD0';
   const u1BathFill = u1Available ? '#EDF2EE' : '#E6E0D3';
 
-  // Unit 2 (Middle — Yellow/Ochre in CAD)
-  const u2Accent = '#C67D0A';
-  const u2Stroke = '#B45309';
-  const u2Fill = u2Available ? '#FFFDF7' : '#F3EFE6';
-  const u2HallFill = u2Available ? '#FEF7E6' : '#EAE4D7';
-  const u2VerandaFill = u2Available ? '#F9EBC8' : '#E3DDD0';
-  const u2BathFill = u2Available ? '#F3ECE0' : '#E6E0D3';
+  // Unit 2 (Middle — Deep Slate Blue accent for crisp separation from Green & Terracotta)
+  const u2Accent = '#2B5B84';
+  const u2Stroke = '#2B5B84';
+  const u2Fill = u2Available ? '#F8FBFE' : '#F3EFE6';
+  const u2HallFill = u2Available ? '#EDF3F8' : '#EAE4D7';
+  const u2VerandaFill = u2Available ? '#DFEAEF' : '#E3DDD0';
+  const u2BathFill = u2Available ? '#EBF0F4' : '#E6E0D3';
 
   // Unit 3 (Right — Red/Terracotta in CAD)
   const u3Accent = '#C85A32';
@@ -422,7 +422,7 @@ export default function FloorDEBlueprint({ floor }) {
             y={u2Available ? 208 : 198}
             isAvailable={u2Available}
             accentColor={u2Stroke}
-            hoverColor="#92400E"
+            hoverColor="#1F4566"
             isBtnHovered={hoveredBtn === unit2Id}
             onMouseEnterBtn={() => setHoveredBtn(unit2Id)}
             onMouseLeaveBtn={() => setHoveredBtn(null)}

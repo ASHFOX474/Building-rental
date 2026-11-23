@@ -32,13 +32,13 @@ export default function FloorABlueprint({ floor }) {
   const a1Available = isUnitAvailable(unitA1);
   const a2Available = isUnitAvailable(unitA2);
 
-  // Unit A1 (Top-Middle to Top-Right — Yellow/Ochre border in CAD)
-  const a1Accent = '#C67D0A';
-  const a1Stroke = '#B45309';
-  const a1Fill = a1Available ? '#FFFDF7' : '#F3EFE6';
-  const a1HallFill = a1Available ? '#FEF7E6' : '#EAE4D7';
-  const a1VerandaFill = a1Available ? '#F9EBC8' : '#E3DDD0';
-  const a1BathFill = a1Available ? '#F3ECE0' : '#E6E0D3';
+  // Unit A1 (Top-Middle to Top-Right — Deep Slate Blue accent for crisp separation from A2)
+  const a1Accent = '#2B5B84';
+  const a1Stroke = '#2B5B84';
+  const a1Fill = a1Available ? '#F8FBFE' : '#F3EFE6';
+  const a1HallFill = a1Available ? '#EDF3F8' : '#EAE4D7';
+  const a1VerandaFill = a1Available ? '#DFEAEF' : '#E3DDD0';
+  const a1BathFill = a1Available ? '#EBF0F4' : '#E6E0D3';
 
   // Unit A2 (Lower-Right — Red/Terracotta border in CAD)
   const a2Accent = '#C85A32';
@@ -464,7 +464,7 @@ export default function FloorABlueprint({ floor }) {
             y={192}
             isAvailable={a1Available}
             accentColor={a1Stroke}
-            hoverColor="#92400E"
+            hoverColor="#1F4566"
             isBtnHovered={hoveredBtn === 'A1'}
             onMouseEnterBtn={() => setHoveredBtn('A1')}
             onMouseLeaveBtn={() => setHoveredBtn(null)}
