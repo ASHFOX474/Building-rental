@@ -298,8 +298,8 @@ export default function FlatDetailsPage() {
   const bedroomsCount = matchedUnit.bedrooms || (isCompactUnit ? 2 : 3);
   const washroomsCount = matchedUnit.washrooms || 2;
   const balconiesCount = matchedUnit.balconies || (isCompactUnit ? 2 : 3);
-  const monthlyRent = matchedUnit.rent || 12000;
-  const rentFormatted = formatTaka(monthlyRent);
+  const monthlyRent = Number(matchedUnit.rent) || 0;
+  const rentFormatted = monthlyRent > 0 ? formatTaka(monthlyRent) : '';
   const inclusiveBills = matchedUnit.inclusiveBills !== false;
 
   const rawFromText =
@@ -597,17 +597,19 @@ export default function FlatDetailsPage() {
 
             <h2 className="fd-receipt-card__heading">📋 ভাড়ার বিস্তারিত</h2>
 
-            {/* Clean Rent Box */}
-            <div className="fd-receipt-rent">
-              <p className="fd-receipt-rent__amount">
-                মাসিক ভাড়া: <strong>{rentFormatted}</strong>
-              </p>
-              {inclusiveBills && (
-                <div className="fd-inclusive-badge">
-                  ✅ গ্যাস, পানি ও ময়লার বিল ভাড়ার অন্তর্ভুক্ত
-                </div>
-              )}
-            </div>
+            {/* Clean Rent Box (shown ONLY for available/vacant units with rent) */}
+            {rentFormatted && (
+              <div className="fd-receipt-rent">
+                <p className="fd-receipt-rent__amount">
+                  মাসিক ভাড়া: <strong>{rentFormatted}</strong>
+                </p>
+                {inclusiveBills && (
+                  <div className="fd-inclusive-badge">
+                    ✅ গ্যাস, পানি ও ময়লার বিল ভাড়ার অন্তর্ভুক্ত
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Single-Item Info Row */}
             <div className="fd-start-month-row">
@@ -665,10 +667,12 @@ export default function FlatDetailsPage() {
           MOBILE FIXED BOTTOM STICKY CONTACT BAR (<= 768px ONLY)
          ===================================================================== */}
       <div className="fd-mobile-sticky-bar" role="region" aria-label="তাৎক্ষণিক যোগাযোগ">
-        <div className="fd-mobile-sticky-bar__rent">
-          <strong>{rentFormatted}/মাস</strong>
-          {inclusiveBills && <span>(গ্যাস-পানি সহ)</span>}
-        </div>
+        {rentFormatted && (
+          <div className="fd-mobile-sticky-bar__rent">
+            <strong>{rentFormatted}/মাস</strong>
+            {inclusiveBills && <span>(গ্যাস-পানি সহ)</span>}
+          </div>
+        )}
         <div className="fd-mobile-sticky-bar__actions">
           <a
             href={`tel:${building.contact.phone || '01817526285'}`}

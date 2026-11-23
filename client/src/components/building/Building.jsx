@@ -10,7 +10,7 @@ import './building.css';
  *   [left margin callouts] [building body] [right margin callouts]
  * with one grid row per floor, so callouts line up with their floor.
  */
-export default function Building({ floors, showRentOnOccupied, onlyAvailable }) {
+export default function Building({ floors, onlyAvailable }) {
   validateFloors(floors);
   const stacked = stackFloors(floors);
 
@@ -38,7 +38,6 @@ export default function Building({ floors, showRentOnOccupied, onlyAvailable }) 
                   floor={floor}
                   unit={unit}
                   side={unitSide(floor.units, i)}
-                  showRentOnOccupied={showRentOnOccupied}
                   dimmed={onlyAvailable && unit.status !== 'available'}
                 />
               ))}

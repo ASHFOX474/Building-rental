@@ -8,7 +8,7 @@ export const DEFAULT_BUILDING_META = {
     '২৪ ঘণ্টা পানি ও সিসিটিভি নিরাপত্তা',
     'বর্ষায় জলাবদ্ধতামুক্ত রাস্তা',
   ],
-  showRentOnOccupied: true,
+  showRentOnOccupied: false,
   location: {
     addressBn: 'জহিরুল হক মিয়ার গ্যারেজ, জান্নাত প্লাজার পাশে।',
     conciseAddressBn:

@@ -28,7 +28,6 @@ export default function HomePage() {
       <main>
         <Building
           floors={floors}
-          showRentOnOccupied={building.showRentOnOccupied}
           onlyAvailable={onlyAvailable}
         />
         <p className="home__hint">খালি ফ্ল্যাটের ঘরে চাপ দিলে ফ্লোর ম্যাপ, ছবি ও ভিডিও দেখতে পাবেন।</p>

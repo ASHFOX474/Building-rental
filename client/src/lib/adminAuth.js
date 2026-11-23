@@ -1,36 +1,41 @@
 /**
  * Shared persistent Admin authentication storage helper.
- * Persists unlocked status in `localStorage` so the installed "মনি লজ অ্যাডমিন" PWA
- * stays logged in across app launches until the user explicitly clicks "লগআউট".
- * Dispatches a custom window event so UI elements (e.g. AdminReturnBar) react immediately.
+ * Persists the verified Admin session token in `localStorage` so the installed
+ * "মনি লজ অ্যাডমিন" PWA stays logged in across restarts until explicit "লগআউট",
+ * while unauthenticated public visitors never receive private admin data or occupied rents.
  */
 
 export const ADMIN_AUTH_KEY = 'moni_lodge_admin_unlocked_v1';
+export const ADMIN_TOKEN_KEY = 'moni_lodge_admin_token_v1';
 export const ADMIN_AUTH_EVENT = 'moni-lodge:admin-auth-change';
 
-/** Read whether the current browser/PWA has an active persistent admin login. */
+/** Read the persisted Admin Bearer token (empty string if logged out). */
+export function getAdminToken() {
+  try {
+    return String(localStorage.getItem(ADMIN_TOKEN_KEY) || '').trim();
+  } catch {
+    return '';
+  }
+}
+
+/** Read whether the current browser/PWA has an active verified Admin login. */
 export function isAdminAuthenticated() {
   try {
-    const raw = localStorage.getItem(ADMIN_AUTH_KEY);
-    if (!raw) return false;
-    if (raw === 'true') return true;
-
-    const parsed = JSON.parse(raw);
-    if (parsed?.unlocked && (!parsed.expiresAt || Date.now() < parsed.expiresAt)) {
-      return true;
-    }
-
-    localStorage.removeItem(ADMIN_AUTH_KEY);
-    return false;
+    const token = getAdminToken();
+    const flag = localStorage.getItem(ADMIN_AUTH_KEY);
+    return Boolean(token) && flag === 'true';
   } catch {
     return false;
   }
 }
 
-/** Persist admin login in `localStorage` and notify all mounted listeners immediately. */
-export function setAdminAuthenticated() {
+/** Persist verified Admin login token in `localStorage` and notify all mounted listeners. */
+export function setAdminAuthenticated(token) {
+  const cleanToken = String(token || '').trim();
+  if (!cleanToken) return;
   try {
     localStorage.setItem(ADMIN_AUTH_KEY, 'true');
+    localStorage.setItem(ADMIN_TOKEN_KEY, cleanToken);
     sessionStorage.removeItem(ADMIN_AUTH_KEY);
   } catch {
     // ignore storage quota / privacy mode errors
@@ -43,10 +48,11 @@ export function setAdminAuthenticated() {
   }
 }
 
-/** Clear admin login from `localStorage` (and any legacy `sessionStorage`) and notify listeners. */
+/** Clear Admin login and token from storage and notify all listeners immediately. */
 export function clearAdminAuthenticated() {
   try {
     localStorage.removeItem(ADMIN_AUTH_KEY);
+    localStorage.removeItem(ADMIN_TOKEN_KEY);
     sessionStorage.removeItem(ADMIN_AUTH_KEY);
   } catch {
     // ignore storage errors
@@ -68,7 +74,7 @@ export function subscribeAdminAuth(callback) {
 
   const handleCustom = () => callback(isAdminAuthenticated());
   const handleStorage = (event) => {
-    if (!event.key || event.key === ADMIN_AUTH_KEY) {
+    if (!event.key || event.key === ADMIN_AUTH_KEY || event.key === ADMIN_TOKEN_KEY) {
       callback(isAdminAuthenticated());
     }
   };

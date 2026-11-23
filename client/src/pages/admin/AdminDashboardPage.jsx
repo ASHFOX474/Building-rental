@@ -7,8 +7,6 @@ import BuildingSettingsTab from '../../components/admin/BuildingSettingsTab.jsx'
 import { useBuilding } from '../../context/BuildingContext.jsx';
 import {
   isAdminAuthenticated,
-  setAdminAuthenticated,
-  clearAdminAuthenticated,
   subscribeAdminAuth,
 } from '../../lib/adminAuth.js';
 import '../../components/admin/admin.css';
@@ -36,13 +34,14 @@ const ADMIN_TABS = [
 
 /**
  * Private Family Admin Panel (/admin)
- * Defaults to Tab 1 ("১. ভাড়ার খাতা") and persists login in localStorage until explicit logout.
+ * Defaults to Tab 1 ("১. ভাড়ার খাতা") and persists verified login in localStorage until explicit logout.
  */
 export default function AdminDashboardPage() {
-  const { building } = useBuilding();
+  const { building, stateScope, loadAdminState, logoutAdmin } = useBuilding();
   const [unlocked, setUnlocked] = useState(isAdminAuthenticated);
   const [activeTab, setActiveTab] = useState('ledger');
   const [preselectedUnitId, setPreselectedUnitId] = useState('E1');
+  const [loadingAdmin, setLoadingAdmin] = useState(false);
 
   useEffect(() => {
     return subscribeAdminAuth((isAuthed) => {
@@ -53,14 +52,31 @@ export default function AdminDashboardPage() {
     });
   }, []);
 
+  // Whenever an authenticated admin opens /admin after browsing public pages,
+  // hydrate the full unredacted Admin dataset (all unit rents, tenants, ledgers, expenses).
+  useEffect(() => {
+    if (!unlocked || stateScope === 'admin') return;
+    let active = true;
+    setLoadingAdmin(true);
+    loadAdminState()
+      .catch(() => {
+        if (active) setUnlocked(isAdminAuthenticated());
+      })
+      .finally(() => {
+        if (active) setLoadingAdmin(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [unlocked, stateScope, loadAdminState]);
+
   const handleUnlock = () => {
-    setAdminAuthenticated();
     setActiveTab('ledger');
     setUnlocked(true);
   };
 
   const handleLogout = () => {
-    clearAdminAuthenticated();
+    logoutAdmin();
     setActiveTab('ledger');
     setUnlocked(false);
   };
@@ -73,6 +89,20 @@ export default function AdminDashboardPage() {
 
   if (!unlocked) {
     return <AdminPinLogin onUnlock={handleUnlock} />;
+  }
+
+  if (stateScope !== 'admin' && loadingAdmin) {
+    return (
+      <div className="adm-login-page">
+        <section className="adm-puthi-card adm-pin-card" aria-busy="true">
+          <div className="adm-puthi-card__inner-rule" aria-hidden="true" />
+          <h1 className="adm-pin-card__title">⏳ ভাড়ার খাতা লোড হচ্ছে...</h1>
+          <p className="adm-pin-card__subtitle">
+            অনুগ্রহ করে একটু অপেক্ষা করুন
+          </p>
+        </section>
+      </div>
+    );
   }
 
   return (

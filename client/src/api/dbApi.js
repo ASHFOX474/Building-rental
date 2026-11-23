@@ -1,4 +1,12 @@
 // Client API wrapper for Neon PostgreSQL backend routes (/api/db/*)
+import { getAdminToken } from '../lib/adminAuth.js';
+
+function withAdminHeaders(extraHeaders = {}, explicitToken = '') {
+  const token = explicitToken || getAdminToken();
+  return token
+    ? { ...extraHeaders, Authorization: `Bearer ${token}` }
+    : { ...extraHeaders };
+}
 
 async function requestDbJson(url, options = {}) {
   const res = await fetch(url, options);
@@ -22,16 +30,35 @@ async function requestDbJson(url, options = {}) {
   return data;
 }
 
-/** Fetch complete hydrated building state (floors, units, paymentsByMonth, settings) from Neon. */
+/**
+ * Fetch strictly sanitized public building state (occupied & owner unit rents omitted).
+ * Always sends NO admin token so public DevTools / Network responses never expose private data.
+ */
 export function fetchDbState() {
   return requestDbJson('/api/db/state');
+}
+
+/** Fetch complete unredacted Admin state (all unit rents, tenants, payments, expenses, settings). */
+export function fetchAdminDbState(explicitToken = '') {
+  return requestDbJson('/api/db/admin/state', {
+    headers: withAdminHeaders({}, explicitToken),
+  });
+}
+
+/** Authenticate Admin PIN/password on the backend and receive signed token + full admin state. */
+export function loginAdminApi(pin) {
+  return requestDbJson('/api/db/admin/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ pin }),
+  });
 }
 
 /** Persist partial or full updates for a single unit (To-Let, rent, tenant, media, etc.). */
 export function patchDbUnit(unitCode, changes) {
   return requestDbJson(`/api/db/units/${encodeURIComponent(unitCode)}`, {
     method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
+    headers: withAdminHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(changes),
   });
 }
@@ -40,7 +67,7 @@ export function patchDbUnit(unitCode, changes) {
 export function upsertDbPayment(payload) {
   return requestDbJson('/api/db/payments', {
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
+    headers: withAdminHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(payload),
   });
 }
@@ -51,6 +78,7 @@ export function deleteDbPayment(unitCode, monthKey) {
     `/api/db/payments/${encodeURIComponent(unitCode)}/${encodeURIComponent(monthKey)}`,
     {
       method: 'DELETE',
+      headers: withAdminHeaders(),
     }
   );
 }
@@ -59,7 +87,7 @@ export function deleteDbPayment(unitCode, monthKey) {
 export function upsertDbExpense(payload) {
   return requestDbJson('/api/db/expenses', {
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
+    headers: withAdminHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(payload),
   });
 }
@@ -68,7 +96,7 @@ export function upsertDbExpense(payload) {
 export function createDbFloor(floorPayload) {
   return requestDbJson('/api/db/floors', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: withAdminHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(floorPayload),
   });
 }
@@ -77,7 +105,7 @@ export function createDbFloor(floorPayload) {
 export function patchDbFloor(floorId, changes) {
   return requestDbJson(`/api/db/floors/${encodeURIComponent(floorId)}`, {
     method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
+    headers: withAdminHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(changes),
   });
 }
@@ -86,6 +114,7 @@ export function patchDbFloor(floorId, changes) {
 export function deleteDbFloor(floorId) {
   return requestDbJson(`/api/db/floors/${encodeURIComponent(floorId)}`, {
     method: 'DELETE',
+    headers: withAdminHeaders(),
   });
 }
 
@@ -93,7 +122,7 @@ export function deleteDbFloor(floorId) {
 export function patchDbSettings(changes) {
   return requestDbJson('/api/db/settings', {
     method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
+    headers: withAdminHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(changes),
   });
 }
@@ -102,7 +131,7 @@ export function patchDbSettings(changes) {
 export function restoreDbBackup(backupPayload) {
   return requestDbJson('/api/db/restore', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: withAdminHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(backupPayload),
   });
 }

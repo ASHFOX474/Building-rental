@@ -4,11 +4,11 @@ import { floorMapUrl } from '../../lib/building.js';
 
 /**
  * One flat box inside a floor row. Three states:
- *  - available: To-Let, highlighted + clickable -> Floor Map
- *  - occupied : rented, muted, clickable to inspect floor map
+ *  - available: To-Let, highlighted + clickable -> Floor Map (displays rent & availability)
+ *  - occupied : rented, muted, clickable to inspect floor map (rent hidden for tenant privacy)
  *  - owner    : landlord's own flat (বাড়িওয়ালা), not clickable for rent
  */
-export default function UnitCell({ floor, unit, side, showRentOnOccupied, dimmed }) {
+export default function UnitCell({ floor, unit, side, dimmed }) {
   const style = { flexBasis: `${unit.widthPct}%` };
   const classes = ['unit', `unit--${unit.status}`, dimmed && 'unit--dimmed']
     .filter(Boolean)
@@ -24,9 +24,11 @@ export default function UnitCell({ floor, unit, side, showRentOnOccupied, dimmed
       >
         <div className="unit__inner">
           <span className="unit__id">{unit.id}</span>
-          <span className="unit__rent">
-            ভাড়া: <strong>{formatTaka(unit.rent)}/=</strong>
-          </span>
+          {unit.rent != null && unit.rent > 0 && (
+            <span className="unit__rent">
+              ভাড়া: <strong>{formatTaka(unit.rent)}/=</strong>
+            </span>
+          )}
           <span className="unit__from">
             খালি: <strong>{monthBn(unit.availableFrom)}</strong> হতে
           </span>
@@ -59,9 +61,6 @@ export default function UnitCell({ floor, unit, side, showRentOnOccupied, dimmed
     >
       <div className="unit__inner">
         <span className="unit__id">{unit.id}</span>
-        {showRentOnOccupied && unit.rent && (
-          <span className="unit__rent">ভাড়া: {formatTaka(unit.rent)}/=</span>
-        )}
         <span className="unit__taken">ভাড়া হয়ে গেছে</span>
       </div>
     </Link>

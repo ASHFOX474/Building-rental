@@ -19,6 +19,8 @@ import {
 } from '../api/driveApi.js';
 import {
   fetchDbState,
+  fetchAdminDbState,
+  loginAdminApi,
   patchDbUnit,
   upsertDbPayment,
   deleteDbPayment,
@@ -29,6 +31,12 @@ import {
   patchDbSettings,
   restoreDbBackup,
 } from '../api/dbApi.js';
+import {
+  getAdminToken,
+  isAdminAuthenticated,
+  setAdminAuthenticated,
+  clearAdminAuthenticated,
+} from '../lib/adminAuth.js';
 
 const DEFAULT_EXPENSES_INITIAL = {
   caretaker_cost: 12200,
@@ -63,7 +71,8 @@ export function BuildingProvider({ children }) {
   const [paymentsByMonth, setPaymentsByMonth] = useState(initialPaymentsByMonth);
   const [expensesByMonth, setExpensesByMonth] = useState({});
   const [defaultExpenses, setDefaultExpenses] = useState(DEFAULT_EXPENSES_INITIAL);
-  const [adminPin, setAdminPinState] = useState('1234');
+  const [adminPin, setAdminPinState] = useState('');
+  const [stateScope, setStateScope] = useState('initial'); // 'initial' | 'public' | 'admin'
 
   const [dbStatus, setDbStatus] = useState({
     loading: true,
@@ -137,14 +146,145 @@ export function BuildingProvider({ children }) {
     ) {
       setAdminPinState(state.settings.adminPin.trim());
     }
+    if (state.scope === 'admin' || state.scope === 'public') {
+      setStateScope(state.scope);
+    }
   }, []);
 
-  /** Refresh complete state from Neon PostgreSQL. */
+  /** Refresh Google Drive connection status (used by Admin views). */
+  const refreshDriveStatusForAdmin = useCallback(async (hydratedFloors = null) => {
+    const hasAnyMappedDriveFolder = Array.isArray(hydratedFloors)
+      ? hydratedFloors.some((f) => (f.units || []).some((u) => Boolean(u.driveFolderId)))
+      : true;
+
+    if (!hasAnyMappedDriveFolder) {
+      try {
+        const statusRes = await fetchDriveStatus();
+        const syncRes = await syncAllUnitsFromDriveApi({ overwriteEmpty: true });
+        setFloors((prevFloors) =>
+          prevFloors.map((floor) => ({
+            ...floor,
+            units: floor.units.map((unit) => {
+              const driveUnit = syncRes.units?.[unit.id];
+              if (!driveUnit) return unit;
+              return {
+                ...unit,
+                driveFolderId: driveUnit.driveFolderId,
+                driveFolderUrl: driveUnit.driveFolderUrl,
+                driveVideoId: driveUnit.driveVideoId,
+                mainVideoFileName: driveUnit.mainVideoFileName,
+                mainVideoUrl: '',
+                mediaSections: driveUnit.mediaSections,
+              };
+            }),
+          }))
+        );
+        setDriveStatus({
+          loading: false,
+          connected: true,
+          authMode: statusRes.authMode,
+          serviceAccountEmail: statusRes.serviceAccountEmail,
+          rootFolderId: statusRes.rootFolderId,
+          rootFolderName: statusRes.rootFolderName,
+          rootFolderUrl: statusRes.rootFolderUrl,
+          lastSyncedAt: syncRes.syncedAt,
+          error: '',
+        });
+      } catch {
+        // Drive optional during offline preview
+      }
+      return;
+    }
+
+    try {
+      const statusRes = await fetchDriveStatus();
+      setDriveStatus((prev) => ({
+        ...prev,
+        loading: false,
+        connected: Boolean(statusRes.connected),
+        authMode: statusRes.authMode,
+        serviceAccountEmail: statusRes.serviceAccountEmail,
+        rootFolderId: statusRes.rootFolderId,
+        rootFolderName: statusRes.rootFolderName,
+        rootFolderUrl: statusRes.rootFolderUrl,
+        error: '',
+      }));
+    } catch (err) {
+      setDriveStatus((prev) => ({
+        ...prev,
+        loading: false,
+        connected: false,
+        error: err.message || 'Google Drive connection failed',
+      }));
+    }
+  }, []);
+
+  /** Refresh public state from Neon PostgreSQL. */
   const refreshFromDb = useCallback(async () => {
     const state = await fetchDbState();
     applyHydratedState(state);
     setDbStatus({ loading: false, connected: true, error: '' });
     return state;
+  }, [applyHydratedState]);
+
+  /** Load full unredacted Admin state using the stored Admin Bearer token. */
+  const loadAdminState = useCallback(
+    async (explicitToken = '') => {
+      const token = explicitToken || getAdminToken();
+      if (!token) {
+        clearAdminAuthenticated();
+        return null;
+      }
+      try {
+        const state = await fetchAdminDbState(token);
+        applyHydratedState(state);
+        setDbStatus({ loading: false, connected: true, error: '' });
+        refreshDriveStatusForAdmin(state.floors);
+        return state;
+      } catch (err) {
+        if (err?.status === 401) {
+          clearAdminAuthenticated();
+          setPaymentsByMonth({});
+          setExpensesByMonth({});
+          setAdminPinState('');
+          setStateScope('public');
+        }
+        throw err;
+      }
+    },
+    [applyHydratedState, refreshDriveStatusForAdmin]
+  );
+
+  /** Verify Admin PIN against Neon DB, store persistent token, and hydrate full admin state. */
+  const loginAdmin = useCallback(
+    async (pin) => {
+      const state = await loginAdminApi(pin);
+      if (state?.token) {
+        setAdminAuthenticated(state.token);
+      }
+      applyHydratedState(state);
+      setDbStatus({ loading: false, connected: true, error: '' });
+      refreshDriveStatusForAdmin(state.floors);
+      return state;
+    },
+    [applyHydratedState, refreshDriveStatusForAdmin]
+  );
+
+  /** Clear Admin auth token, wipe private in-memory state, and reload sanitized public data. */
+  const logoutAdmin = useCallback(() => {
+    clearAdminAuthenticated();
+    setPaymentsByMonth({});
+    setExpensesByMonth({});
+    setDefaultExpenses(DEFAULT_EXPENSES_INITIAL);
+    setAdminPinState('');
+    setStateScope('public');
+    fetchDbState()
+      .then((publicState) => {
+        applyHydratedState(publicState);
+      })
+      .catch(() => {
+        // ignore
+      });
   }, [applyHydratedState]);
 
   /** Scan all floors & units from Google Drive and update matching units in state + Neon. */
@@ -208,17 +348,41 @@ export function BuildingProvider({ children }) {
     }
   }, []);
 
-  /** Hydrate state from Neon PostgreSQL on app load, then check Google Drive status. */
+  /**
+   * Hydrate state from Neon PostgreSQL on app load:
+   * - Public routes (`/`, `/floor/*`, `/flat/*`) ALWAYS fetch sanitized public state (no occupied rents).
+   * - Authenticated `/admin` loads fetch full admin state directly with Bearer token.
+   */
   useEffect(() => {
     let active = true;
 
     async function bootstrap() {
-      let hydratedFloors = null;
+      const isOnAdminRoute =
+        typeof window !== 'undefined' &&
+        (window.location.pathname === '/admin' ||
+          window.location.pathname.startsWith('/admin/'));
+
+      if (isOnAdminRoute && isAdminAuthenticated()) {
+        try {
+          const state = await fetchAdminDbState(getAdminToken());
+          if (!active) return;
+          applyHydratedState(state);
+          setDbStatus({ loading: false, connected: true, error: '' });
+          refreshDriveStatusForAdmin(state.floors);
+          return;
+        } catch (err) {
+          if (!active) return;
+          if (err?.status === 401) {
+            clearAdminAuthenticated();
+          }
+          // Fall through cleanly to public state
+        }
+      }
+
       try {
         const state = await fetchDbState();
         if (!active) return;
         applyHydratedState(state);
-        hydratedFloors = state.floors;
         setDbStatus({ loading: false, connected: true, error: '' });
       } catch (err) {
         if (!active) return;
@@ -228,41 +392,6 @@ export function BuildingProvider({ children }) {
           error: err.message || 'Neon PostgreSQL unavailable',
         });
       }
-
-      // Check Google Drive status; if DB has never been Drive-synced yet, auto-sync once
-      const hasAnyMappedDriveFolder = Array.isArray(hydratedFloors)
-        ? hydratedFloors.some((f) => (f.units || []).some((u) => Boolean(u.driveFolderId)))
-        : false;
-
-      if (!hasAnyMappedDriveFolder) {
-        syncAllFromDrive({ overwriteEmpty: true }).catch(() => {
-          // Drive optional during offline preview
-        });
-      } else {
-        try {
-          const statusRes = await fetchDriveStatus();
-          if (!active) return;
-          setDriveStatus((prev) => ({
-            ...prev,
-            loading: false,
-            connected: Boolean(statusRes.connected),
-            authMode: statusRes.authMode,
-            serviceAccountEmail: statusRes.serviceAccountEmail,
-            rootFolderId: statusRes.rootFolderId,
-            rootFolderName: statusRes.rootFolderName,
-            rootFolderUrl: statusRes.rootFolderUrl,
-            error: '',
-          }));
-        } catch (err) {
-          if (!active) return;
-          setDriveStatus((prev) => ({
-            ...prev,
-            loading: false,
-            connected: false,
-            error: err.message || 'Google Drive connection failed',
-          }));
-        }
-      }
     }
 
     bootstrap();
@@ -271,18 +400,24 @@ export function BuildingProvider({ children }) {
       active = false;
       Object.values(unitPatchTimersRef.current).forEach((t) => clearTimeout(t));
     };
-  }, [applyHydratedState, syncAllFromDrive]);
+  }, [applyHydratedState, refreshDriveStatusForAdmin]);
 
-  /** Update Admin PIN/Password (any length 4–32 chars, optimistic + Neon). */
+  /** Update Admin PIN/Password (any length 4–32 chars, optimistic + Neon + rotate token). */
   const setAdminPin = useCallback(
     (nextPin) => {
       const clean = String(nextPin || '').trim();
       if (clean.length < 4 || clean.length > 32) return false;
       setAdminPinState(clean);
 
-      patchDbSettings({ admin_pin: clean }).catch(() => {
-        showSaveError();
-      });
+      patchDbSettings({ admin_pin: clean })
+        .then((res) => {
+          if (res?.token) {
+            setAdminAuthenticated(res.token);
+          }
+        })
+        .catch(() => {
+          showSaveError();
+        });
       return true;
     },
     [showSaveError]
@@ -661,7 +796,11 @@ export function BuildingProvider({ children }) {
         saveMonthlyExpense,
         updateUnit,
         dbStatus,
+        stateScope,
         refreshFromDb,
+        loadAdminState,
+        loginAdmin,
+        logoutAdmin,
         driveStatus,
         syncAllFromDrive,
         syncUnitFromDrive,

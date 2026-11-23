@@ -1,14 +1,14 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useBuilding } from '../../context/BuildingContext.jsx';
-import { toAsciiDigits } from '../../lib/bangla.js';
 
 /**
  * Elderly-friendly flexible PIN / Password Login Screen for /admin.
- * Supports any-length numeric or alphanumeric PIN/password stored in Neon PostgreSQL.
+ * Verifies PIN/password securely against the backend (`POST /api/db/admin/login`)
+ * and hydrates the complete Admin dataset (all unit rents, ledgers, expenses) on unlock.
  */
 export default function AdminPinLogin({ onUnlock }) {
-  const { adminPin, dbStatus, refreshFromDb } = useBuilding();
+  const { loginAdmin } = useBuilding();
   const [inputVal, setInputVal] = useState('');
   const [showSecret, setShowSecret] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -25,32 +25,17 @@ export default function AdminPinLogin({ onUnlock }) {
     }
 
     setErrorMsg('');
-    let storedPin = (adminPin || '1234').trim();
-
-    // If initial Neon hydration is still in flight, wait for fresh settings before comparing
-    if (dbStatus?.loading) {
-      setChecking(true);
-      try {
-        const fresh = await refreshFromDb();
-        if (fresh?.settings?.adminPin) {
-          storedPin = String(fresh.settings.adminPin).trim();
-        }
-      } catch {
-        // Fallback to current in-memory value
-      } finally {
-        setChecking(false);
-      }
-    }
-
-    const matches =
-      entered === storedPin ||
-      toAsciiDigits(entered) === toAsciiDigits(storedPin);
-
-    if (matches) {
-      onUnlock();
-    } else {
-      setErrorMsg('❌ পিন বা পাসওয়ার্ড সঠিক নয়! অনুগ্রহ করে আবার চেষ্টা করুন।');
+    setChecking(true);
+    try {
+      await loginAdmin(entered);
+      if (onUnlock) onUnlock();
+    } catch (err) {
+      setErrorMsg(
+        err?.message || '❌ পিন বা পাসওয়ার্ড সঠিক নয়! অনুগ্রহ করে আবার চেষ্টা করুন।'
+      );
       setShakeKey((k) => k + 1);
+    } finally {
+      setChecking(false);
     }
   };
 

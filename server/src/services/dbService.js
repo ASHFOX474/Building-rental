@@ -332,7 +332,7 @@ export async function getHydratedState() {
     name: buildingName,
     area: buildingMeta.area,
     perks: buildingMeta.perks,
-    showRentOnOccupied: buildingMeta.showRentOnOccupied !== false,
+    showRentOnOccupied: false,
     location: buildingMeta.location,
     contact: {
       personBn: buildingMeta.contactPersonBn || DEFAULT_BUILDING_META.contactPersonBn,
@@ -432,6 +432,75 @@ export async function getHydratedState() {
       whatsappNumber,
       buildingName,
       defaultExpenses,
+    },
+  };
+}
+
+/**
+ * Strip private fields from hydrated Neon state for unauthenticated public visitors:
+ * - Omits `rent` completely for occupied & owner units (ONLY vacant/available units keep `rent`)
+ * - Omits tenant names/phones (`renterNameBn`, `renterPhone`) and private media on occupied/owner units
+ * - Hides non-visible floors (`isVisible === false`)
+ * - Omits `paymentsByMonth`, `expensesByMonth`, `defaultExpenses`, and `settings.adminPin`
+ */
+export function sanitizeStateForPublic(fullState) {
+  const sanitizeUnit = (u) => {
+    const isOwner = u.status === 'owner';
+    const isAvailable = !isOwner && (u.status === 'available' || u.is_to_let === true);
+
+    const publicUnit = {
+      id: u.id,
+      floorId: u.floorId,
+      widthPct: u.widthPct,
+      status: u.status,
+      is_to_let: isAvailable,
+      bedrooms: u.bedrooms,
+      washrooms: u.washrooms,
+      balconies: u.balconies,
+      hasSeparateDrawingDining: u.hasSeparateDrawingDining,
+      ownerLabelBn: u.ownerLabelBn,
+      ownerSubtextBn: u.ownerSubtextBn,
+      roomsSummaryBn: u.roomsSummaryBn,
+      facingBn: u.facingBn,
+      tenantTypeBn: u.tenantTypeBn,
+    };
+
+    if (isAvailable) {
+      publicUnit.rent = u.rent;
+      publicUnit.availableFrom = u.availableFrom;
+      publicUnit.availableFromFullBn = u.availableFromFullBn;
+      publicUnit.inclusiveBills = u.inclusiveBills;
+      publicUnit.driveFolderId = u.driveFolderId;
+      publicUnit.driveFolderUrl = u.driveFolderUrl;
+      publicUnit.driveVideoId = u.driveVideoId;
+      publicUnit.mainVideoUrl = u.mainVideoUrl;
+      publicUnit.mainVideoFileName = u.mainVideoFileName;
+      publicUnit.mediaSections = u.mediaSections;
+    }
+
+    return publicUnit;
+  };
+
+  const publicFloors = (fullState.floors || [])
+    .filter((f) => f.isVisible !== false)
+    .map((f) => ({
+      ...f,
+      units: (f.units || []).map(sanitizeUnit),
+    }));
+
+  const publicUnits = publicFloors.flatMap((f) => f.units);
+
+  return {
+    building: {
+      ...fullState.building,
+      showRentOnOccupied: false,
+    },
+    floors: publicFloors,
+    units: publicUnits,
+    settings: {
+      contactPhones: fullState.settings?.contactPhones || [],
+      whatsappNumber: fullState.settings?.whatsappNumber || '',
+      buildingName: fullState.settings?.buildingName || fullState.building?.name || '',
     },
   };
 }

@@ -1,6 +1,9 @@
 import { Router } from 'express';
 import {
   getState,
+  getPublicState,
+  getAdminState,
+  postAdminLogin,
   patchUnit,
   putPayment,
   deletePayment,
@@ -15,6 +18,9 @@ import {
 const router = Router();
 
 router.get('/state', getState);
+router.get('/public-state', getPublicState);
+router.post('/admin/login', postAdminLogin);
+router.get('/admin/state', getAdminState);
 router.patch('/units/:unitCode', patchUnit);
 router.put('/payments', putPayment);
 router.delete('/payments/:unitCode/:monthKey', deletePayment);
