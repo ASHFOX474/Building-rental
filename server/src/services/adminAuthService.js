@@ -1,4 +1,4 @@
-import { createHmac, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
+import { createHmac, hkdfSync, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
@@ -54,9 +54,24 @@ export function isStoredPinHash(value) {
   return typeof value === 'string' && hashPattern.test(value);
 }
 
+function databaseSessionKey() {
+  try {
+    const url = new URL(process.env.DATABASE_URL || '');
+    const password = decodeURIComponent(url.password);
+    if (url.hostname.endsWith('.neon.tech') && Buffer.byteLength(password) >= 16) {
+      return Buffer.from(hkdfSync('sha256', password, url.hostname, 'moni-lodge-session-v1', 32));
+    }
+  } catch {
+    // Database configuration is validated by the database layer.
+  }
+  return null;
+}
+
 function sessionKey() {
   const configured = process.env.JWT_SECRET?.trim();
   if (configured && Buffer.byteLength(configured) >= 32) return configured;
+  const derived = databaseSessionKey();
+  if (derived) return derived;
   if (!warnedAboutSessionKey) {
     warnedAboutSessionKey = true;
     console.warn('[auth] Using a process-local session key. Configure a unique JWT_SECRET of at least 32 bytes for persistent sessions.');

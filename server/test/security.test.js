@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { test } from 'node:test';
 import { createApp } from '../src/app.js';
@@ -31,6 +32,24 @@ test('admin cookie is HttpOnly and sessions are bound to the current credential'
   }, 'first-credential');
   assert.equal(verifyAdminSession(session, 'first-credential'), true);
   assert.equal(verifyAdminSession(session, 'changed-credential'), false);
+});
+
+test('admin sessions survive a restart with a strong Neon credential and no JWT_SECRET', () => {
+  const authModule = JSON.stringify(new URL('../src/services/adminAuthService.js', import.meta.url).href);
+  const environment = {
+    DATABASE_URL: 'postgresql://test:synthetic-database-credential@test.neon.tech/app',
+  };
+  const cookie = execFileSync(process.execPath, ['--input-type=module', '-e', `
+    import { setAdminSession } from ${authModule};
+    setAdminSession({ secure: true }, {
+      cookie(_name, value) { process.stdout.write(value); },
+    }, 'test-credential');
+  `], { env: environment, encoding: 'utf8' });
+  const verified = execFileSync(process.execPath, ['--input-type=module', '-e', `
+    import { verifyAdminSession } from ${authModule};
+    process.stdout.write(String(verifyAdminSession(process.env.TEST_SESSION, 'test-credential')));
+  `], { env: { ...environment, TEST_SESSION: cookie }, encoding: 'utf8' });
+  assert.equal(verified, 'true');
 });
 
 test('private routes reject guests before accessing the database or Drive', async () => {

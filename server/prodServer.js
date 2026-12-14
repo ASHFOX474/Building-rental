@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { createApp } from './src/app.js';
 import { requestOrigin } from './src/middleware/security.js';
-import { initDatabase } from './src/services/dbService.js';
+import { initDatabase, readAdminCredential } from './src/services/dbService.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -148,9 +148,17 @@ app.get(/^(?!\/api(?:\/|$)).*/, (req, res) => {
 
 // 5. Initialize Neon PostgreSQL tables on startup and bind to 0.0.0.0:${PORT}
 async function startProductionServer() {
+  const onRender = process.env.RENDER === 'true';
+  if (onRender && !fs.existsSync(INDEX_HTML_PATH)) {
+    throw Object.assign(new Error('Client build is missing.'), { code: 'CLIENT_BUILD_MISSING' });
+  }
   try {
-    await initDatabase();
+    const status = await initDatabase();
+    if (onRender && (!status.ready || !(await readAdminCredential()).credential)) {
+      throw Object.assign(new Error('Database or admin login is not configured.'), { code: 'PRODUCTION_NOT_READY' });
+    }
   } catch (err) {
+    if (onRender) throw err;
     console.error('[prod] Database startup init warning:', err?.code || err?.name || 'unknown');
   }
 
@@ -168,4 +176,7 @@ async function startProductionServer() {
   process.on('SIGINT', () => shutdown('SIGINT'));
 }
 
-startProductionServer();
+startProductionServer().catch((error) => {
+  console.error('[prod] Startup checks failed:', error?.code || error?.name || 'unknown');
+  process.exit(1);
+});

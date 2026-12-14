@@ -65,7 +65,11 @@ Run `npm --prefix server test` and `npm run build` before deployment.
 For an existing Render installation, confirm the service has a private
 `DATABASE_URL`, a unique `JWT_SECRET` of at least 32 bytes, and the Drive
 credentials and rental root folder configured in Render. Keep a Neon restore
-point before deploying and test the build with an isolated copy first.
+point before deploying and test the build with an isolated copy first. Render
+only starts this build when the frontend bundle, database and admin credential
+are ready. If `JWT_SECRET` is missing or shorter than 32 bytes, existing Neon
+installations derive a separate session signing key from their private database
+credential so a service restart can still preserve admin sessions.
 
 The first successful login with an existing custom PIN upgrades the credential
 in place with scrypt. It changes only the `admin_pin` setting. Open admin tabs
