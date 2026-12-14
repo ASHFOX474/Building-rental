@@ -57,3 +57,50 @@ cd server && cp .env.example .env && npm install && npm run dev
 # 3. Client
 cd client && npm install && npm run dev
 ```
+
+## Security rollout
+
+Run `npm --prefix server test` and `npm run build` before deployment.
+
+For an existing Render installation, confirm the service has a private
+`DATABASE_URL`, a unique `JWT_SECRET` of at least 32 bytes, and the Drive
+credentials and rental root folder configured in Render. Keep a Neon restore
+point before deploying and test the build with an isolated copy first.
+
+The first successful login with an existing custom PIN upgrades the credential
+in place with scrypt. It changes only the `admin_pin` setting. Open admin tabs
+will need a reload and one new sign-in. The previous build expects a plaintext
+credential, so after the upgrade a rollback to that build requires a separately
+planned credential recovery. Rent records, expenses, floors and units do not
+participate in the credential upgrade.
+
+A fresh database or a database using the old default PIN needs a private
+`ADMIN_PIN_HASH` bootstrap credential. Generate one locally by running this
+from the repository root and entering a new PIN or password at the hidden prompt.
+Copy the resulting hash into Render's secret environment settings.
+
+```bash
+node --input-type=module <<'NODE'
+import { execFileSync } from 'node:child_process';
+import { hashAdminPin, normalizePin } from './server/src/services/adminAuthService.js';
+
+const input = execFileSync('/bin/bash', [
+  '-c',
+  'read -rsp "New admin PIN or password: " pin </dev/tty; printf "%s" "$pin"',
+], { encoding: 'utf8' });
+const pin = normalizePin(input);
+if (!pin || pin === '1234') {
+  console.error('\nChoose a different PIN or password with 4–32 characters.');
+  process.exit(1);
+}
+
+console.log('\n' + await hashAdminPin(pin));
+NODE
+```
+
+Once the admin has signed in, the PostgreSQL hash takes precedence. Backups
+exported from the app contain private tenant and rent records. Keep them private.
+
+Google Drive sync and upload leave Drive sharing permissions alone. The app
+serves rental media through its API for available units on visible floors.
+Existing Drive links retain their Drive sharing settings.

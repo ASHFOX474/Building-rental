@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { google } from 'googleapis';
+import { auth, drive } from '@googleapis/drive';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SERVER_ROOT = path.resolve(__dirname, '../..');
@@ -25,12 +25,13 @@ export function parseServiceAccountEnvCredentials() {
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw);
-    if (parsed && typeof parsed.private_key === 'string') {
-      parsed.private_key = parsed.private_key.replace(/\\n/g, '\n');
+    if (parsed?.type !== 'service_account' || typeof parsed.client_email !== 'string' ||
+        typeof parsed.private_key !== 'string') {
+      throw new Error('Expected a service account key.');
     }
-    return parsed;
-  } catch (err) {
-    throw new Error(`Invalid GOOGLE_SERVICE_ACCOUNT_JSON environment variable: ${err.message}`);
+    return { ...parsed, private_key: parsed.private_key.replace(/\\n/g, '\n') };
+  } catch {
+    throw Object.assign(new Error('Invalid Google Drive service account configuration.'), { status: 503 });
   }
 }
 
@@ -49,7 +50,7 @@ export function getDriveAuthMode() {
 export function getRootFolderId() {
   const rootId = (process.env.GOOGLE_DRIVE_ROOT_FOLDER_ID || process.env.GOOGLE_DRIVE_FOLDER_ID || '').trim();
   if (!rootId) {
-    throw new Error('GOOGLE_DRIVE_ROOT_FOLDER_ID is not set in server/.env');
+    throw Object.assign(new Error('Google Drive rental folder is unavailable.'), { status: 503 });
   }
   return rootId;
 }
@@ -63,38 +64,35 @@ export function getRootFolderId() {
  */
 export function getDriveClient() {
   if (getDriveAuthMode() === 'oauth2') {
-    const oauth2Client = new google.auth.OAuth2(
+    const oauth2Client = new auth.OAuth2(
       process.env.GOOGLE_CLIENT_ID,
       process.env.GOOGLE_CLIENT_SECRET
     );
     oauth2Client.setCredentials({
       refresh_token: process.env.GOOGLE_REFRESH_TOKEN,
     });
-    return google.drive({ version: 'v3', auth: oauth2Client });
+    return drive({ version: 'v3', auth: oauth2Client });
   }
 
   const envCredentials = parseServiceAccountEnvCredentials();
   if (envCredentials) {
-    const auth = new google.auth.GoogleAuth({
+    const clientAuth = new auth.GoogleAuth({
       credentials: envCredentials,
       scopes: DRIVE_SCOPES,
     });
-    return google.drive({ version: 'v3', auth });
+    return drive({ version: 'v3', auth: clientAuth });
   }
 
   const keyFile = resolveKeyFilePath();
   if (!fs.existsSync(keyFile)) {
-    throw new Error(
-      `Service Account credentials not found. Set GOOGLE_SERVICE_ACCOUNT_JSON or place key file at: ${keyFile}`
-    );
+    throw Object.assign(new Error('Google Drive credentials are unavailable.'), { status: 503 });
   }
 
-  const auth = new google.auth.GoogleAuth({
-    keyFile,
+  const clientAuth = new auth.GoogleAuth({
+    credentials: JSON.parse(fs.readFileSync(keyFile, 'utf8')),
     scopes: DRIVE_SCOPES,
   });
-
-  return google.drive({ version: 'v3', auth });
+  return drive({ version: 'v3', auth: clientAuth });
 }
 
 /** Read non-sensitive service account metadata (only client_email, never private key). */

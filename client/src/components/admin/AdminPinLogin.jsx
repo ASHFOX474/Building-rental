@@ -71,6 +71,7 @@ export default function AdminPinLogin({ onUnlock }) {
               }}
               placeholder="গোপন পিন বা পাসওয়ার্ড"
               autoComplete="current-password"
+              maxLength={32}
               autoFocus
               aria-label="গোপন পিন বা পাসওয়ার্ড"
               className="adm-pass-input"

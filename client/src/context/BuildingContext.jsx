@@ -21,6 +21,7 @@ import {
   fetchDbState,
   fetchAdminDbState,
   loginAdminApi,
+  logoutAdminApi,
   patchDbUnit,
   upsertDbPayment,
   deleteDbPayment,
@@ -32,8 +33,7 @@ import {
   restoreDbBackup,
 } from '../api/dbApi.js';
 import {
-  getAdminToken,
-  isAdminAuthenticated,
+  subscribeAdminAuth,
   setAdminAuthenticated,
   clearAdminAuthenticated,
 } from '../lib/adminAuth.js';
@@ -71,7 +71,6 @@ export function BuildingProvider({ children }) {
   const [paymentsByMonth, setPaymentsByMonth] = useState(initialPaymentsByMonth);
   const [expensesByMonth, setExpensesByMonth] = useState({});
   const [defaultExpenses, setDefaultExpenses] = useState(DEFAULT_EXPENSES_INITIAL);
-  const [adminPin, setAdminPinState] = useState('');
   const [stateScope, setStateScope] = useState('initial'); // 'initial' | 'public' | 'admin'
 
   const [dbStatus, setDbStatus] = useState({
@@ -117,7 +116,7 @@ export function BuildingProvider({ children }) {
   const applyHydratedState = useCallback((state) => {
     if (!state) return;
     if (state.building) setBuilding(state.building);
-    if (Array.isArray(state.floors) && state.floors.length > 0) {
+    if (Array.isArray(state.floors)) {
       setFloors(state.floors);
       floorsRef.current = state.floors;
     }
@@ -140,62 +139,13 @@ export function BuildingProvider({ children }) {
         ),
       });
     }
-    if (
-      typeof state.settings?.adminPin === 'string' &&
-      state.settings.adminPin.trim().length >= 4
-    ) {
-      setAdminPinState(state.settings.adminPin.trim());
-    }
     if (state.scope === 'admin' || state.scope === 'public') {
       setStateScope(state.scope);
     }
   }, []);
 
-  /** Refresh Google Drive connection status (used by Admin views). */
-  const refreshDriveStatusForAdmin = useCallback(async (hydratedFloors = null) => {
-    const hasAnyMappedDriveFolder = Array.isArray(hydratedFloors)
-      ? hydratedFloors.some((f) => (f.units || []).some((u) => Boolean(u.driveFolderId)))
-      : true;
-
-    if (!hasAnyMappedDriveFolder) {
-      try {
-        const statusRes = await fetchDriveStatus();
-        const syncRes = await syncAllUnitsFromDriveApi({ overwriteEmpty: true });
-        setFloors((prevFloors) =>
-          prevFloors.map((floor) => ({
-            ...floor,
-            units: floor.units.map((unit) => {
-              const driveUnit = syncRes.units?.[unit.id];
-              if (!driveUnit) return unit;
-              return {
-                ...unit,
-                driveFolderId: driveUnit.driveFolderId,
-                driveFolderUrl: driveUnit.driveFolderUrl,
-                driveVideoId: driveUnit.driveVideoId,
-                mainVideoFileName: driveUnit.mainVideoFileName,
-                mainVideoUrl: '',
-                mediaSections: driveUnit.mediaSections,
-              };
-            }),
-          }))
-        );
-        setDriveStatus({
-          loading: false,
-          connected: true,
-          authMode: statusRes.authMode,
-          serviceAccountEmail: statusRes.serviceAccountEmail,
-          rootFolderId: statusRes.rootFolderId,
-          rootFolderName: statusRes.rootFolderName,
-          rootFolderUrl: statusRes.rootFolderUrl,
-          lastSyncedAt: syncRes.syncedAt,
-          error: '',
-        });
-      } catch {
-        // Drive optional during offline preview
-      }
-      return;
-    }
-
+  /** Refresh Drive status without changing the saved media mapping. */
+  const refreshDriveStatusForAdmin = useCallback(async () => {
     try {
       const statusRes = await fetchDriveStatus();
       setDriveStatus((prev) => ({
@@ -227,65 +177,59 @@ export function BuildingProvider({ children }) {
     return state;
   }, [applyHydratedState]);
 
-  /** Load full unredacted Admin state using the stored Admin Bearer token. */
-  const loadAdminState = useCallback(
-    async (explicitToken = '') => {
-      const token = explicitToken || getAdminToken();
-      if (!token) {
-        clearAdminAuthenticated();
-        return null;
-      }
-      try {
-        const state = await fetchAdminDbState(token);
-        applyHydratedState(state);
-        setDbStatus({ loading: false, connected: true, error: '' });
-        refreshDriveStatusForAdmin(state.floors);
-        return state;
-      } catch (err) {
-        if (err?.status === 401) {
-          clearAdminAuthenticated();
-          setPaymentsByMonth({});
-          setExpensesByMonth({});
-          setAdminPinState('');
-          setStateScope('public');
-        }
-        throw err;
-      }
-    },
-    [applyHydratedState, refreshDriveStatusForAdmin]
-  );
-
-  /** Verify Admin PIN against Neon DB, store persistent token, and hydrate full admin state. */
-  const loginAdmin = useCallback(
-    async (pin) => {
-      const state = await loginAdminApi(pin);
-      if (state?.token) {
-        setAdminAuthenticated(state.token);
-      }
-      applyHydratedState(state);
-      setDbStatus({ loading: false, connected: true, error: '' });
-      refreshDriveStatusForAdmin(state.floors);
-      return state;
-    },
-    [applyHydratedState, refreshDriveStatusForAdmin]
-  );
-
-  /** Clear Admin auth token, wipe private in-memory state, and reload sanitized public data. */
-  const logoutAdmin = useCallback(() => {
-    clearAdminAuthenticated();
+  const clearPrivateState = useCallback(() => {
+    for (const timer of Object.values(unitPatchTimersRef.current)) clearTimeout(timer);
+    unitPatchQueueRef.current = {};
+    unitPatchTimersRef.current = {};
+    setBuilding(initialBuilding);
+    setFloors(initialFloors);
+    floorsRef.current = initialFloors;
     setPaymentsByMonth({});
     setExpensesByMonth({});
     setDefaultExpenses(DEFAULT_EXPENSES_INITIAL);
-    setAdminPinState('');
     setStateScope('public');
-    fetchDbState()
-      .then((publicState) => {
-        applyHydratedState(publicState);
-      })
-      .catch(() => {
-        // ignore
-      });
-  }, [applyHydratedState]);
+  }, []);
+
+  useEffect(() => subscribeAdminAuth((authenticated) => {
+    if (!authenticated) clearPrivateState();
+  }), [clearPrivateState]);
+
+  const loadAdminState = useCallback(async () => {
+    try {
+      const state = await fetchAdminDbState();
+      applyHydratedState(state);
+      setAdminAuthenticated();
+      setDbStatus({ loading: false, connected: true, error: '' });
+      refreshDriveStatusForAdmin();
+      return state;
+    } catch (err) {
+      if (err?.status === 401) {
+        clearAdminAuthenticated();
+        refreshFromDb().catch(() => {});
+      }
+      throw err;
+    }
+  }, [applyHydratedState, refreshDriveStatusForAdmin, refreshFromDb]);
+
+  const loginAdmin = useCallback(async (pin) => {
+    const state = await loginAdminApi(pin);
+    applyHydratedState(state);
+    setAdminAuthenticated();
+    setDbStatus({ loading: false, connected: true, error: '' });
+    refreshDriveStatusForAdmin();
+    return state;
+  }, [applyHydratedState, refreshDriveStatusForAdmin]);
+
+  const logoutAdmin = useCallback(async () => {
+    try {
+      await logoutAdminApi();
+    } catch (err) {
+      showSaveError(err.message);
+      throw err;
+    }
+    clearAdminAuthenticated();
+    refreshFromDb().catch(() => {});
+  }, [refreshFromDb, showSaveError]);
 
   /** Scan all floors & units from Google Drive and update matching units in state + Neon. */
   const syncAllFromDrive = useCallback(async ({ overwriteEmpty = true } = {}) => {
@@ -351,7 +295,7 @@ export function BuildingProvider({ children }) {
   /**
    * Hydrate state from Neon PostgreSQL on app load:
    * - Public routes (`/`, `/floor/*`, `/flat/*`) ALWAYS fetch sanitized public state (no occupied rents).
-   * - Authenticated `/admin` loads fetch full admin state directly with Bearer token.
+   * - `/admin` restores the browser session through the authenticated endpoint.
    */
   useEffect(() => {
     let active = true;
@@ -362,13 +306,14 @@ export function BuildingProvider({ children }) {
         (window.location.pathname === '/admin' ||
           window.location.pathname.startsWith('/admin/'));
 
-      if (isOnAdminRoute && isAdminAuthenticated()) {
+      if (isOnAdminRoute) {
         try {
-          const state = await fetchAdminDbState(getAdminToken());
+          const state = await fetchAdminDbState();
           if (!active) return;
           applyHydratedState(state);
+          setAdminAuthenticated();
           setDbStatus({ loading: false, connected: true, error: '' });
-          refreshDriveStatusForAdmin(state.floors);
+          refreshDriveStatusForAdmin();
           return;
         } catch (err) {
           if (!active) return;
@@ -402,26 +347,9 @@ export function BuildingProvider({ children }) {
     };
   }, [applyHydratedState, refreshDriveStatusForAdmin]);
 
-  /** Update Admin PIN/Password (any length 4–32 chars, optimistic + Neon + rotate token). */
-  const setAdminPin = useCallback(
-    (nextPin) => {
-      const clean = String(nextPin || '').trim();
-      if (clean.length < 4 || clean.length > 32) return false;
-      setAdminPinState(clean);
-
-      patchDbSettings({ admin_pin: clean })
-        .then((res) => {
-          if (res?.token) {
-            setAdminAuthenticated(res.token);
-          }
-        })
-        .catch(() => {
-          showSaveError();
-        });
-      return true;
-    },
-    [showSaveError]
-  );
+  const setAdminPin = useCallback(async (nextPin) => {
+    await patchDbSettings({ admin_pin: nextPin });
+  }, []);
 
   /** Update public contact numbers (primary phone, secondary phone, whatsapp). */
   const updateContactInfo = useCallback(
@@ -721,65 +649,16 @@ export function BuildingProvider({ children }) {
     [showSaveError]
   );
 
-  /** Restore full building state & rent ledger from an uploaded JSON backup object. */
-  const restoreBackupData = useCallback(
-    (backupObj) => {
-      if (!backupObj || !Array.isArray(backupObj.floors)) {
-        return false;
-      }
-      setFloors(backupObj.floors);
-      if (backupObj.paymentsByMonth && typeof backupObj.paymentsByMonth === 'object') {
-        setPaymentsByMonth(backupObj.paymentsByMonth);
-      }
-      if (backupObj.expensesByMonth && typeof backupObj.expensesByMonth === 'object') {
-        setExpensesByMonth(backupObj.expensesByMonth);
-      }
-      if (backupObj.defaultExpenses && typeof backupObj.defaultExpenses === 'object') {
-        setDefaultExpenses({
-          caretaker_cost: Number(
-            backupObj.defaultExpenses.caretaker_cost ?? DEFAULT_EXPENSES_INITIAL.caretaker_cost
-          ),
-          electricity_bill: Number(
-            backupObj.defaultExpenses.electricity_bill ?? DEFAULT_EXPENSES_INITIAL.electricity_bill
-          ),
-          gas_bill: Number(
-            backupObj.defaultExpenses.gas_bill ?? DEFAULT_EXPENSES_INITIAL.gas_bill
-          ),
-        });
-      }
-      if (backupObj.building && typeof backupObj.building === 'object') {
-        setBuilding(backupObj.building);
-      }
+  const restoreBackupData = useCallback(async (backup) => {
+    const { resetToDefaults: _ignore, ...data } = backup;
+    const restored = await restoreDbBackup(data);
+    applyHydratedState(restored);
+  }, [applyHydratedState]);
 
-      restoreDbBackup(backupObj)
-        .then((hydrated) => {
-          applyHydratedState(hydrated);
-        })
-        .catch(() => {
-          showSaveError();
-        });
-
-      return true;
-    },
-    [applyHydratedState, showSaveError]
-  );
-
-  const resetToDefaults = useCallback(() => {
-    setBuilding(initialBuilding);
-    setFloors(initialFloors);
-    setPaymentsByMonth(initialPaymentsByMonth);
-    setExpensesByMonth({});
-    setDefaultExpenses(DEFAULT_EXPENSES_INITIAL);
-    setAdminPinState('1234');
-
-    restoreDbBackup({ resetToDefaults: true })
-      .then((hydrated) => {
-        applyHydratedState(hydrated);
-      })
-      .catch(() => {
-        showSaveError();
-      });
-  }, [applyHydratedState, showSaveError]);
+  const resetToDefaults = useCallback(async () => {
+    const restored = await restoreDbBackup({ resetToDefaults: true });
+    applyHydratedState(restored);
+  }, [applyHydratedState]);
 
   return (
     <BuildingContext.Provider
@@ -807,7 +686,6 @@ export function BuildingProvider({ children }) {
         toggleFloorVisibility,
         addNextStory,
         removeFloor,
-        adminPin,
         setAdminPin,
         restoreBackupData,
         resetToDefaults,

@@ -39,7 +39,6 @@ export const DEFAULT_EXPENSES = {
 };
 
 export const DEFAULT_SETTINGS = {
-  admin_pin: '1234',
   contact_phones: ['01817526285', '01815023898'],
   whatsapp_number: '8801815023898',
   building_name: 'মনি লজ',

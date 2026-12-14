@@ -1,7 +1,8 @@
 // Client API wrapper for Google Drive backend routes (/api/drive/*)
 
 async function requestJson(url, options = {}) {
-  const res = await fetch(url, options);
+  const headers = options.method ? { ...options.headers, 'X-Requested-With': 'MoniLodge' } : options.headers;
+  const res = await fetch(url, { ...options, headers });
   let data = null;
   try {
     data = await res.json();
@@ -64,7 +65,7 @@ export function fetchDriveStatus() {
 /** Scan all floors & units in Google Drive and persist normalized media metadata to Neon. */
 export function syncAllUnitsFromDriveApi({ overwriteEmpty = true } = {}) {
   const qs = `?overwriteEmpty=${overwriteEmpty ? 'true' : 'false'}`;
-  return requestJson(`/api/drive/sync-all${qs}`);
+  return requestJson(`/api/drive/sync-all${qs}`, { method: 'POST' });
 }
 
 /** Scan a single unit folder (e.g. E1, B2, A1) in Google Drive. */
@@ -128,9 +129,9 @@ export function deleteDriveItemApi(fileId, parentId = '') {
   });
 }
 
-/** Ensure a pasted Drive File ID is publicly readable and retrieve its real filename/type. */
-export function ensureDriveFilePublicApi(fileId) {
-  return requestJson('/api/drive/ensure-public', {
+/** Read the filename and type of a pasted Drive file. */
+export function inspectDriveMediaApi(fileId) {
+  return requestJson('/api/drive/inspect-media', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ fileId }),

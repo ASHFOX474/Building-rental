@@ -34,10 +34,10 @@ const ADMIN_TABS = [
 
 /**
  * Private Family Admin Panel (/admin)
- * Defaults to Tab 1 ("১. ভাড়ার খাতা") and persists verified login in localStorage until explicit logout.
+ * Defaults to Tab 1 ("১. ভাড়ার খাতা") and restores a persistent server session.
  */
 export default function AdminDashboardPage() {
-  const { building, stateScope, loadAdminState, logoutAdmin } = useBuilding();
+  const { building, dbStatus, stateScope, loadAdminState, logoutAdmin } = useBuilding();
   const [unlocked, setUnlocked] = useState(isAdminAuthenticated);
   const [activeTab, setActiveTab] = useState('ledger');
   const [preselectedUnitId, setPreselectedUnitId] = useState('E1');
@@ -55,7 +55,7 @@ export default function AdminDashboardPage() {
   // Whenever an authenticated admin opens /admin after browsing public pages,
   // hydrate the full unredacted Admin dataset (all unit rents, tenants, ledgers, expenses).
   useEffect(() => {
-    if (!unlocked || stateScope === 'admin') return;
+    if (!unlocked || dbStatus.loading || stateScope === 'admin') return;
     let active = true;
     setLoadingAdmin(true);
     loadAdminState()
@@ -68,17 +68,19 @@ export default function AdminDashboardPage() {
     return () => {
       active = false;
     };
-  }, [unlocked, stateScope, loadAdminState]);
+  }, [unlocked, dbStatus.loading, stateScope, loadAdminState]);
 
   const handleUnlock = () => {
     setActiveTab('ledger');
     setUnlocked(true);
   };
 
-  const handleLogout = () => {
-    logoutAdmin();
-    setActiveTab('ledger');
-    setUnlocked(false);
+  const handleLogout = async () => {
+    try {
+      await logoutAdmin();
+    } catch {
+      // The building context reports the failed logout.
+    }
   };
 
   const handleJumpToToLet = (unitId) => {
@@ -87,11 +89,7 @@ export default function AdminDashboardPage() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  if (!unlocked) {
-    return <AdminPinLogin onUnlock={handleUnlock} />;
-  }
-
-  if (stateScope !== 'admin' && loadingAdmin) {
+  if (stateScope !== 'admin' && (dbStatus.loading || loadingAdmin)) {
     return (
       <div className="adm-login-page">
         <section className="adm-puthi-card adm-pin-card" aria-busy="true">
@@ -103,6 +101,10 @@ export default function AdminDashboardPage() {
         </section>
       </div>
     );
+  }
+
+  if (!unlocked || stateScope !== 'admin') {
+    return <AdminPinLogin onUnlock={handleUnlock} />;
   }
 
   return (

@@ -1,3 +1,8 @@
+import {
+  getAdminCredential,
+  hashAdminPin,
+  normalizePin,
+} from './adminAuthService.js';
 import { getPool, isDbConfigured, query, withTransaction } from '../config/db.js';
 import {
   DEFAULT_BUILDING_META,
@@ -6,6 +11,8 @@ import {
   DEFAULT_PAYMENTS_SEED,
   DEFAULT_SETTINGS,
 } from '../data/seedData.js';
+
+import { extractDriveMediaId, safeMapEmbed, safeUrl } from '../middleware/validate.js';
 
 let initPromise = null;
 
@@ -208,19 +215,13 @@ export async function initDatabase() {
           `ALTER TABLE units ADD COLUMN IF NOT EXISTS meta JSONB DEFAULT '{}'::jsonb;`
         );
 
-        // Clean out any legacy dummy sample video URLs if a unit has no real Drive video
-        await client.query(`
-          UPDATE units
-          SET main_video = NULL, updated_at = NOW()
-          WHERE main_video IS NOT NULL
-            AND COALESCE(main_video->>'driveVideoId', '') = ''
-            AND COALESCE(main_video->>'mainVideoUrl', '') LIKE '%commondatastorage.googleapis.com%'
-        `);
+        const isNewDatabase = (await client.query(`
+          SELECT NOT (EXISTS (SELECT 1 FROM floors) OR EXISTS (SELECT 1 FROM units)
+            OR EXISTS (SELECT 1 FROM rent_payments) OR EXISTS (SELECT 1 FROM monthly_expenses)
+            OR EXISTS (SELECT 1 FROM app_settings)) AS empty
+        `)).rows[0].empty;
 
-        const floorCount = (await client.query('SELECT COUNT(*)::int AS cnt FROM floors')).rows[0].cnt;
-        const unitCount = (await client.query('SELECT COUNT(*)::int AS cnt FROM units')).rows[0].cnt;
-
-        if (floorCount === 0 || unitCount === 0) {
+        if (isNewDatabase) {
           console.log('[db] Empty Neon tables detected — running automatic initial seed...');
           await seedDefaultData(client, { forceReset: false });
           console.log('[db] Seeded 5 floors (A–E), 12 units (A1–E3), payments & app_settings.');
@@ -241,7 +242,7 @@ export async function initDatabase() {
       return { ready: true };
     })().catch((err) => {
       initPromise = null; // allow retry on transient network startup glitch
-      console.error('[db] Database initialization error:', err.message);
+      console.error('[db] Database initialization error:', err?.code || err?.name || 'unknown');
       throw err;
     });
   }
@@ -296,7 +297,7 @@ export async function getHydratedState() {
     query('SELECT * FROM floors ORDER BY sort_order DESC, code DESC'),
     query('SELECT * FROM units ORDER BY unit_code ASC'),
     query('SELECT * FROM rent_payments ORDER BY month_key DESC, unit_code ASC'),
-    query('SELECT key, value FROM app_settings'),
+    query("SELECT key, value FROM app_settings WHERE key <> 'admin_pin'"),
     query('SELECT * FROM monthly_expenses ORDER BY month_key DESC'),
   ]);
 
@@ -316,10 +317,6 @@ export async function getHydratedState() {
     typeof settingsMap.whatsapp_number === 'string' && settingsMap.whatsapp_number
       ? settingsMap.whatsapp_number
       : DEFAULT_SETTINGS.whatsapp_number;
-  const adminPin =
-    typeof settingsMap.admin_pin === 'string' && settingsMap.admin_pin.trim().length >= 4
-      ? settingsMap.admin_pin.trim()
-      : DEFAULT_SETTINGS.admin_pin;
   const buildingMeta =
     settingsMap.building_meta && typeof settingsMap.building_meta === 'object'
       ? { ...DEFAULT_BUILDING_META, ...settingsMap.building_meta }
@@ -427,7 +424,6 @@ export async function getHydratedState() {
     expensesByMonth,
     defaultExpenses,
     settings: {
-      adminPin,
       contactPhones,
       whatsappNumber,
       buildingName,
@@ -441,8 +437,23 @@ export async function getHydratedState() {
  * - Omits `rent` completely for occupied & owner units (ONLY vacant/available units keep `rent`)
  * - Omits tenant names/phones (`renterNameBn`, `renterPhone`) and private media on occupied/owner units
  * - Hides non-visible floors (`isVisible === false`)
- * - Omits `paymentsByMonth`, `expensesByMonth`, `defaultExpenses`, and `settings.adminPin`
+ * - Omits `paymentsByMonth`, `expensesByMonth`, `defaultExpenses`
  */
+export async function isPublicDriveMedia(fileId) {
+  await initDatabase();
+  const { rows } = await query(`
+    SELECT units.main_video, units.media_sections
+    FROM units INNER JOIN floors ON floors.id = units.floor_id
+    WHERE floors.is_visible IS DISTINCT FROM false
+      AND units.is_owner IS DISTINCT FROM true AND units.is_to_let IS TRUE
+  `);
+  return rows.some(({ main_video: video, media_sections: sections }) =>
+    video?.driveVideoId === fileId || extractDriveMediaId(video?.mainVideoUrl) === fileId ||
+    (Array.isArray(sections) && sections.some((section) =>
+      Array.isArray(section?.items) && section.items.some((item) => item?.driveFileId === fileId ||
+        extractDriveMediaId(item?.url) === fileId || extractDriveMediaId(item?.previewUrl) === fileId))));
+}
+
 export function sanitizeStateForPublic(fullState) {
   const sanitizeUnit = (u) => {
     const isOwner = u.status === 'owner';
@@ -470,12 +481,22 @@ export function sanitizeStateForPublic(fullState) {
       publicUnit.availableFrom = u.availableFrom;
       publicUnit.availableFromFullBn = u.availableFromFullBn;
       publicUnit.inclusiveBills = u.inclusiveBills;
-      publicUnit.driveFolderId = u.driveFolderId;
-      publicUnit.driveFolderUrl = u.driveFolderUrl;
       publicUnit.driveVideoId = u.driveVideoId;
-      publicUnit.mainVideoUrl = u.mainVideoUrl;
+      publicUnit.mainVideoUrl = safeUrl(u.mainVideoUrl);
       publicUnit.mainVideoFileName = u.mainVideoFileName;
-      publicUnit.mediaSections = u.mediaSections;
+      publicUnit.mediaSections = u.mediaSections.filter(Boolean).map((section) => ({
+        id: section.id,
+        category: section.category,
+        titleBn: section.titleBn,
+        items: Array.isArray(section.items) ? section.items.filter(Boolean).map((item) => ({
+          id: item.id,
+          driveFileId: item.driveFileId,
+          type: item.type,
+          labelBn: item.labelBn,
+          url: safeUrl(item.url),
+          previewUrl: safeUrl(item.previewUrl),
+        })) : [],
+      }));
     }
 
     return publicUnit;
@@ -493,6 +514,11 @@ export function sanitizeStateForPublic(fullState) {
   return {
     building: {
       ...fullState.building,
+      location: {
+        ...fullState.building.location,
+        mapLinkUrl: safeUrl(fullState.building.location?.mapLinkUrl),
+        mapEmbedUrl: safeMapEmbed(fullState.building.location?.mapEmbedUrl),
+      },
       showRentOnOccupied: false,
     },
     floors: publicFloors,
@@ -987,22 +1013,44 @@ export async function deleteFloorInDb(floorIdOrCode) {
   });
 }
 
+/** Read only the admin credential, without loading the tenant ledger. */
+export async function readAdminCredential() {
+  await initDatabase();
+  const result = await query("SELECT value FROM app_settings WHERE key = 'admin_pin'");
+  const stored = result.rows[0]?.value ?? null;
+  return { stored, credential: getAdminCredential(stored) };
+}
+
+/** Upgrade the credential only if it is still the one verified by login. */
+export async function upgradeAdminCredential(stored, nextHash) {
+  const result = stored === null
+    ? await query(`
+        INSERT INTO app_settings (key, value) VALUES ('admin_pin', $1::jsonb)
+        ON CONFLICT (key) DO NOTHING
+      `, [JSON.stringify(nextHash)])
+    : await query(`
+        UPDATE app_settings SET value = $1::jsonb, updated_at = NOW()
+        WHERE key = 'admin_pin' AND value = $2::jsonb
+      `, [JSON.stringify(nextHash), JSON.stringify(stored)]);
+  return result.rowCount === 1;
+}
+
 /** Update settings keys (`admin_pin`, `contact_phones`, `whatsapp_number`, `building_name`, etc.). */
-export async function updateSettingsInDb(changes = {}) {
+export async function updateSettingsInDb(changes = {}, currentCredential) {
   await initDatabase();
 
   const updates = [];
 
   const pinVal = changes.admin_pin ?? changes.adminPin;
   if (pinVal !== undefined) {
-    const cleanPin = String(pinVal).trim();
-    if (cleanPin.length < 4 || cleanPin.length > 32) {
-      const err = new Error('Admin PIN/Password must be between 4 and 32 characters.');
+    const cleanPin = normalizePin(pinVal);
+    if (!cleanPin || cleanPin === '1234') {
+      const err = new Error('Choose a new PIN or password between 4 and 32 characters.');
       err.status = 400;
-      err.messageBn = 'গোপন পিন বা পাসওয়ার্ড কমপক্ষে ৪ এবং সর্বোচ্চ ৩২ অক্ষরের হতে হবে।';
+      err.messageBn = 'নতুন পিন বা পাসওয়ার্ড ৪ থেকে ৩২ অক্ষরের হতে হবে।';
       throw err;
     }
-    updates.push(['admin_pin', cleanPin]);
+    updates.push(['admin_pin', await hashAdminPin(cleanPin)]);
   }
 
   if (Array.isArray(changes.contact_phones)) {
@@ -1033,6 +1081,12 @@ export async function updateSettingsInDb(changes = {}) {
   }
 
   await withTransaction(async (client) => {
+    if (pinVal !== undefined) {
+      const current = await client.query("SELECT value FROM app_settings WHERE key = 'admin_pin' FOR UPDATE");
+      if (getAdminCredential(current.rows[0]?.value) !== currentCredential) {
+        throw Object.assign(new Error('Please sign in again.'), { status: 401 });
+      }
+    }
     for (const [key, val] of updates) {
       await client.query(
         `INSERT INTO app_settings (key, value, updated_at)
@@ -1043,7 +1097,10 @@ export async function updateSettingsInDb(changes = {}) {
     }
   });
 
-  return getHydratedState();
+  return {
+    state: await getHydratedState(),
+    nextCredential: pinVal !== undefined ? updates[0][1] : null,
+  };
 }
 
 /** Restore full building, floors, units, payments & settings from JSON backup or reset to defaults. */
@@ -1306,7 +1363,7 @@ export async function persistDriveSyncForUnit(unitCode, driveData, { overwriteEm
       media_sections: sections,
     });
   } catch (err) {
-    console.error(`[db] Failed to persist Drive sync for unit ${unitCode}:`, err.message);
+    console.error(`[db] Failed to persist Drive sync for unit ${unitCode}:`, err?.code || err?.name || 'unknown');
     return null;
   }
 }
@@ -1344,7 +1401,7 @@ export async function persistDriveFolderCreated(unitCode, folder, unitFolderId =
       mediaSections: sections,
     });
   } catch (err) {
-    console.error(`[db] Failed to persist created folder for unit ${unitCode}:`, err.message);
+    console.error(`[db] Failed to persist created folder for unit ${unitCode}:`, err?.code || err?.name || 'unknown');
   }
 }
 
@@ -1369,7 +1426,7 @@ export async function persistDriveFolderRenamed(folderId, newName) {
       }
     }
   } catch (err) {
-    console.error(`[db] Failed to persist renamed folder ${folderId}:`, err.message);
+    console.error(`[db] Failed to persist renamed folder ${folderId}:`, err?.code || err?.name || 'unknown');
   }
 }
 
@@ -1431,7 +1488,7 @@ export async function persistDriveUpload({
       mediaSections: sections,
     });
   } catch (err) {
-    console.error(`[db] Failed to persist Drive upload for unit ${unitId}:`, err.message);
+    console.error(`[db] Failed to persist Drive upload for unit ${unitId}:`, err?.code || err?.name || 'unknown');
   }
 }
 
@@ -1474,6 +1531,6 @@ export async function persistDriveFileDeleted(fileId) {
       }
     }
   } catch (err) {
-    console.error(`[db] Failed to remove deleted Drive file ${fileId} from DB:`, err.message);
+    console.error(`[db] Failed to remove deleted Drive file ${fileId} from DB:`, err?.code || err?.name || 'unknown');
   }
 }

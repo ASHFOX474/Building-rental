@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { createApp } from './src/app.js';
+import { requestOrigin } from './src/middleware/security.js';
 import { initDatabase } from './src/services/dbService.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -38,7 +39,10 @@ function loadLocalEnvIfPresent() {
   }
 }
 
-loadLocalEnvIfPresent();
+if (process.env.NODE_ENV !== 'production' && process.env.RENDER !== 'true') {
+  loadLocalEnvIfPresent();
+}
+process.env.NODE_ENV = 'production';
 
 /** Resolve the built Vite frontend directory (`client/dist` or root `dist`). */
 function resolveDistDir() {
@@ -60,7 +64,7 @@ const PORT = Number(process.env.PORT) || 3000;
 const HOST = '0.0.0.0';
 
 // 1. Mount all existing `/api/health`, `/api/db/*`, and `/api/drive/*` routes
-const app = createApp();
+const app = createApp({ production: true });
 
 // 2. Return JSON 404 for unknown `/api/*` paths instead of falling through to SPA HTML
 app.use('/api', (_req, res) => {
@@ -100,23 +104,16 @@ function readIndexHtmlTemplate() {
 }
 
 function resolveRequestOrigin(req) {
-  const forwardedProto = String(req.headers['x-forwarded-proto'] || '')
-    .split(',')[0]
-    .trim();
-  const host = String(req.get('x-forwarded-host') || req.get('host') || '')
-    .split(',')[0]
-    .trim();
-  const isLocalHost =
-    host.startsWith('localhost') ||
-    host.startsWith('127.0.0.1') ||
-    host.startsWith('0.0.0.0');
-
-  // Render/HTTPS reverse proxies send x-forwarded-proto=https; default to https on non-local hosts
-  const proto = forwardedProto || (isLocalHost ? req.protocol || 'http' : 'https');
-  if (host) {
-    return `${proto}://${host}`;
+  const configured = process.env.RENDER_EXTERNAL_URL;
+  if (configured) {
+    try {
+      const url = new URL(configured);
+      if (url.protocol === 'https:') return url.origin;
+    } catch {
+      // Use the validated request origin when the platform URL is unavailable.
+    }
   }
-  return (process.env.RENDER_EXTERNAL_URL || 'https://localhost').replace(/\/+$/, '');
+  return requestOrigin(req);
 }
 
 // 4. Catch-all SPA fallback (Express 4 & Express 5 compatible regex) for all non-`/api` routes
@@ -131,6 +128,7 @@ app.get(/^(?!\/api(?:\/|$)).*/, (req, res) => {
     );
   }
   const origin = resolveRequestOrigin(req);
+  if (!origin) return res.status(400).send('Invalid host');
   let html = template.replaceAll('__ORIGIN__', origin);
 
   if (req.path === '/admin' || req.path.startsWith('/admin/')) {
@@ -153,7 +151,7 @@ async function startProductionServer() {
   try {
     await initDatabase();
   } catch (err) {
-    console.error('[prod] Database startup init warning:', err?.message || err);
+    console.error('[prod] Database startup init warning:', err?.code || err?.name || 'unknown');
   }
 
   const server = app.listen(PORT, HOST, () => {

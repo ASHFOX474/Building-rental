@@ -1,48 +1,42 @@
 import express from 'express';
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
+import helmet from 'helmet';
 import driveRoutes from './routes/driveRoutes.js';
 import dbRoutes from './routes/dbRoutes.js';
 import { isDbConfigured } from './config/db.js';
-import { initDatabase } from './services/dbService.js';
+import { apiLimiter, isTrustedOrigin } from './middleware/security.js';
 
-/**
- * Build the Express API app (health + Neon PostgreSQL DB routes + Google Drive routes).
- * Used both by the standalone server (src/index.js, port 4000) and mounted
- * directly inside the Vite dev server as middleware (client/vite.config.js),
- * so `/api/*` works on localhost:5173 without any proxy to port 4000.
- */
-export function createApp() {
+export function createApp({ production = false } = {}) {
   const app = express();
-  app.set('trust proxy', 1);
+  app.disable('x-powered-by');
+  if (process.env.RENDER === 'true') app.set('trust proxy', 1);
 
-  // Trigger non-blocking automatic Neon table migration & first-time seed on startup
-  initDatabase().catch((err) => {
-    console.warn('[db] Startup init deferred:', err.message);
-  });
-
-  const allowedOrigins = [
-    process.env.CLIENT_ORIGIN,
-    process.env.RENDER_EXTERNAL_URL,
-    'http://localhost:5173',
-    'http://localhost:5174',
-    'http://127.0.0.1:5173',
-    'http://127.0.0.1:5174',
-  ].filter(Boolean);
-
-  app.use(
-    cors({
-      origin(origin, callback) {
-        if (!origin || allowedOrigins.includes(origin)) {
-          return callback(null, true);
-        }
-        return callback(null, false);
+  app.use(helmet({
+    contentSecurityPolicy: production ? {
+      directives: {
+        scriptSrc: ["'self'"],
+        styleSrc: ["'self'", 'https://fonts.googleapis.com'],
+        styleSrcAttr: ["'unsafe-inline'"],
+        fontSrc: ["'self'", 'https://fonts.gstatic.com'],
+        imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
+        mediaSrc: ["'self'", 'blob:', 'https:'],
+        frameSrc: ["'self'", 'https://drive.google.com', 'https://www.google.com', 'https://maps.google.com'],
+        connectSrc: ["'self'"],
+        upgradeInsecureRequests: null,
       },
-      credentials: true,
-    })
-  );
-  app.use(express.json({ limit: '5mb' }));
-  app.use(cookieParser());
+    } : false,
+    strictTransportSecurity: process.env.RENDER === 'true' ? undefined : false,
+  }));
+  app.use('/api', cors({
+    origin(origin, callback) {
+      callback(null, Boolean(origin && isTrustedOrigin(origin)));
+    },
+    credentials: true,
+  }));
+  app.use('/api', apiLimiter());
+  app.use('/api', express.json({ limit: '5mb' }));
+  app.use('/api', cookieParser());
 
   app.get('/api/health', (_req, res) =>
     res.json({ ok: true, dbConfigured: isDbConfigured() })
@@ -50,13 +44,19 @@ export function createApp() {
   app.use('/api/db', dbRoutes);
   app.use('/api/drive', driveRoutes);
 
-  app.use((err, _req, res, _next) => {
-    console.error('[server error]', err);
-    if (res.headersSent) return;
-    res.status(err?.status || 500).json({
+  app.use((err, _req, res, next) => {
+    if (res.headersSent) return next(err);
+    const isUploadError = err?.name === 'MulterError';
+    const status = err?.type === 'entity.too.large' || err?.code === 'LIMIT_FILE_SIZE'
+      ? 413
+      : isUploadError ? 400
+        : Number.isInteger(err?.status) && err.status >= 400 && err.status <= 599
+          ? err.status : err?.code === 'DB_NOT_CONFIGURED' ? 503 : 500;
+    if (status >= 500) console.error('[server error]', err?.code || err?.name || 'unknown');
+    res.status(status).json({
       ok: false,
-      message: err?.message || 'Internal server error',
-      messageBn: err?.message || 'সার্ভারে একটি সমস্যা হয়েছে',
+      message: status >= 500 ? 'Internal server error' : 'Invalid request',
+      messageBn: status === 413 ? 'ফাইল বা অনুরোধের আকার বেশি।' : 'অনুরোধটি সম্পন্ন করা যায়নি।',
     });
   });
 

@@ -7,7 +7,7 @@ import {
   resolveUploadTargetFolder,
   uploadTempFileToDrive,
   deleteOrUnlinkDriveItem,
-  inspectAndPublishDriveFile,
+  inspectDriveMedia,
   openDriveVideoStream,
   openDriveImageStream,
 } from '../services/driveService.js';
@@ -19,7 +19,8 @@ import {
   persistDriveFolderCreated,
   persistDriveFolderRenamed,
 } from '../services/dbService.js';
-import { cleanupTempFiles } from '../middleware/upload.js';
+import { forms } from '../middleware/validate.js';
+import { cleanupTempFiles, validateUploadedMedia } from '../middleware/upload.js';
 
 /** Extract any Drive quota / permission reason from googleapis errors. */
 function getGoogleErrorReason(err) {
@@ -28,25 +29,27 @@ function getGoogleErrorReason(err) {
 
 function sendDriveError(res, err, extra = {}) {
   const reason = getGoogleErrorReason(err);
-  const status = err?.code && Number.isInteger(err.code) ? err.code : 500;
+  const status = [err?.status, err?.code, err?.response?.status]
+    .find((value) => Number.isInteger(value) && value >= 400 && value < 600) || 500;
 
   if (reason === 'storageQuotaExceeded') {
     return res.status(403).json({
       ok: false,
       code: 'DRIVE_STORAGE_QUOTA_EXCEEDED',
       ...extra,
-      message: err.message,
+      message: 'Google Drive storage quota exceeded.',
       messageBn:
         'গুগলের নিয়ম অনুযায়ী সার্ভিস অ্যাকাউন্টের নিজস্ব ড্রাইভ স্টোরেজ (0 GB) না থাকায় ব্যক্তিগত জিমেইল ফোল্ডারে সরাসরি ফাইল আপলোড ব্লক করা হয়েছে। নিচের বাটনে চাপ দিয়ে সরাসরি গুগল ড্রাইভ ফোল্ডারে ছবি/ভিডিও রাখুন এবং "সিঙ্ক করুন" চাপুন (অথবা .env-এ OAuth2 সেট করুন)।',
     });
   }
 
-  return res.status(status >= 400 && status < 600 ? status : 500).json({
+  if (status >= 500) console.error('[drive route error]', err?.code || err?.name || 'unknown');
+  return res.status(status).json({
     ok: false,
-    code: err?.code || reason || 'DRIVE_API_ERROR',
+    code: 'DRIVE_API_ERROR',
     ...extra,
-    message: err?.message || 'Google Drive API error',
-    messageBn: err?.messageBn || `গুগল ড্রাইভ এরর: ${err?.message || 'অপারেশন ব্যর্থ হয়েছে'}`,
+    message: status < 500 && err?.status === status ? err.message : 'Google Drive request failed.',
+    messageBn: status === 415 ? 'ছবি বা ভিডিওর ফরম্যাটটি গ্রহণযোগ্য নয়।' : 'গুগল ড্রাইভের অনুরোধটি সম্পন্ন করা যায়নি।',
   });
 }
 
@@ -129,7 +132,11 @@ export async function uploadFiles(req, res) {
       isMainVideo = 'false',
     } = req.body || {};
 
-    const isMain = String(isMainVideo) === 'true';
+    if (!forms.isUploadFormValid(req.body)) {
+      return res.status(400).json({ ok: false, messageBn: 'আপলোডের তথ্যগুলো যাচাই করুন।' });
+    }
+    const isMain = isMainVideo === 'true';
+    await validateUploadedMedia(uploadedFiles, isMain);
     targetInfo = await resolveUploadTargetFolder({
       unitId,
       unitFolderId,
@@ -146,10 +153,8 @@ export async function uploadFiles(req, res) {
         tempPath: file.path,
         originalName,
         mimeType: file.mimetype,
-        unitId,
         unitFolderId: targetInfo.unitFolderId,
-        roomFolderId: targetInfo.targetFolderId,
-        roomName,
+        targetFolderId: targetInfo.targetFolderId,
         isMainVideo: isMain,
       });
       results.push(uploaded.item);
@@ -181,14 +186,17 @@ export async function uploadFiles(req, res) {
         : '',
     });
   } finally {
-    cleanupTempFiles(uploadedFiles);
+    await cleanupTempFiles(uploadedFiles);
   }
 }
 
 export async function deleteItem(req, res) {
   try {
     const { fileId } = req.params;
-    const parentId = req.query.parentId || req.body?.parentId || '';
+    const parentId = req.query.parentId || '';
+    if (typeof parentId !== 'string' || (parentId && !/^[a-z0-9_-]{10,200}$/i.test(parentId))) {
+      return res.status(400).json({ ok: false, message: 'Invalid Drive parent ID.' });
+    }
     const result = await deleteOrUnlinkDriveItem(fileId, parentId);
     await persistDriveFileDeleted(fileId);
     res.json({ ok: true, ...result });
@@ -197,13 +205,13 @@ export async function deleteItem(req, res) {
   }
 }
 
-export async function ensurePublic(req, res) {
+export async function inspectMedia(req, res) {
   try {
     const { fileId } = req.body || {};
     if (!fileId) {
       return res.status(400).json({ ok: false, messageBn: 'Google Drive File ID প্রয়োজন।' });
     }
-    const file = await inspectAndPublishDriveFile(fileId);
+    const file = await inspectDriveMedia(fileId);
     res.json({ ok: true, file });
   } catch (err) {
     sendDriveError(res, err);
@@ -230,7 +238,6 @@ export async function streamFile(req, res) {
     res.status(result.statusCode);
     res.setHeader('Content-Type', result.mimeType);
     res.setHeader('Accept-Ranges', 'bytes');
-    res.setHeader('Cache-Control', 'public, max-age=3600');
     if (result.contentLength !== null && result.contentLength !== undefined) {
       res.setHeader('Content-Length', String(result.contentLength));
     }
@@ -247,7 +254,7 @@ export async function streamFile(req, res) {
       }
     };
 
-    req.on('close', cleanup);
+    res.on('close', cleanup);
     upstreamStream.on('error', (streamErr) => {
       cleanup();
       if (!res.headersSent) {
@@ -281,7 +288,6 @@ export async function streamImage(req, res) {
 
     res.status(200);
     res.setHeader('Content-Type', result.mimeType || 'image/jpeg');
-    res.setHeader('Cache-Control', 'public, max-age=86400');
     if (result.contentLength !== null && result.contentLength !== undefined) {
       res.setHeader('Content-Length', String(result.contentLength));
     }
@@ -292,7 +298,7 @@ export async function streamImage(req, res) {
       }
     };
 
-    req.on('close', cleanup);
+    res.on('close', cleanup);
     upstreamStream.on('error', (streamErr) => {
       cleanup();
       if (!res.headersSent) {
@@ -308,11 +314,7 @@ export async function streamImage(req, res) {
       upstreamStream.destroy();
     }
     if (!res.headersSent) {
-      const status = err?.status && Number.isInteger(err.status) ? err.status : 500;
-      res.status(status).json({
-        ok: false,
-        message: err?.message || 'Failed to load Drive image',
-      });
+      sendDriveError(res, err);
     }
   }
 }

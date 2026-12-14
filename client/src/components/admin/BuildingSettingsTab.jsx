@@ -289,7 +289,6 @@ export default function BuildingSettingsTab({ onSwitchToToLetTab }) {
     toggleFloorVisibility,
     addNextStory,
     removeFloor,
-    adminPin,
     setAdminPin,
     restoreBackupData,
     resetToDefaults,
@@ -300,6 +299,7 @@ export default function BuildingSettingsTab({ onSwitchToToLetTab }) {
   const [showAddStoryModal, setShowAddStoryModal] = useState(false);
   const [confirmRemoveFloorId, setConfirmRemoveFloorId] = useState(null);
   const [confirmResetDemo, setConfirmResetDemo] = useState(false);
+  const [restoring, setRestoring] = useState(false);
 
   // Section 3 local form states
   const [primaryPhone, setPrimaryPhone] = useState(
@@ -313,7 +313,7 @@ export default function BuildingSettingsTab({ onSwitchToToLetTab }) {
   );
   const [newPinInput, setNewPinInput] = useState('');
   const [showNewPin, setShowNewPin] = useState(false);
-  const [showCurrentPin, setShowCurrentPin] = useState(false);
+  const [savingPin, setSavingPin] = useState(false);
 
   // Keep form fields synced when Neon PostgreSQL state hydrates asynchronously
   useEffect(() => {
@@ -372,7 +372,7 @@ export default function BuildingSettingsTab({ onSwitchToToLetTab }) {
     showToast('✅ পাবলিক ওয়েবসাইটের যোগাযোগের নম্বর সফলভাবে আপডেট হয়েছে!');
   };
 
-  const handleSaveNewPin = (e) => {
+  const handleSaveNewPin = async (e) => {
     e.preventDefault();
     const cleanPin = toAsciiDigits(newPinInput).trim();
     if (cleanPin.length < 4) {
@@ -383,10 +383,18 @@ export default function BuildingSettingsTab({ onSwitchToToLetTab }) {
       showToast('❌ গোপন পিন বা পাসওয়ার্ড সর্বোচ্চ ৩২ অক্ষরের হতে পারবে।');
       return;
     }
-    setAdminPin(cleanPin);
-    setNewPinInput('');
-    setShowNewPin(false);
-    showToast('🔑 নতুন গোপন পিন / পাসওয়ার্ড সফলভাবে সেভ হয়েছে!');
+    if (savingPin) return;
+    setSavingPin(true);
+    try {
+      await setAdminPin(cleanPin);
+      setNewPinInput('');
+      setShowNewPin(false);
+      showToast('🔑 নতুন গোপন পিন / পাসওয়ার্ড সফলভাবে সেভ হয়েছে!');
+    } catch (error) {
+      showToast(error.message);
+    } finally {
+      setSavingPin(false);
+    }
   };
 
   const handleDownloadBackup = () => {
@@ -412,31 +420,38 @@ export default function BuildingSettingsTab({ onSwitchToToLetTab }) {
     showToast('📥 সকল হিসাব ও তথ্যের ব্যাকআপ ফাইল ডাউনলোড হয়েছে!');
   };
 
-  const handleRestoreBackupFile = (e) => {
+  const handleRestoreBackupFile = async (e) => {
     const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      try {
-        const parsed = JSON.parse(ev.target.result);
-        const ok = restoreBackupData(parsed);
-        if (ok) {
-          showToast('✅ ব্যাকআপ ফাইল থেকে সকল তথ্য সফলভাবে ফিরিয়ে আনা হয়েছে!');
-        } else {
-          showToast('❌ ফাইলটি সঠিক ব্যাকআপ ফাইল নয়।');
-        }
-      } catch {
-        showToast('❌ ব্যাকআপ ফাইল পড়তে সমস্যা হয়েছে।');
-      }
-    };
-    reader.readAsText(file);
     e.target.value = '';
+    if (!file || restoring) return;
+    setRestoring(true);
+    try {
+      if (file.size > 5 * 1024 * 1024) throw new Error('ব্যাকআপ ফাইলটি ৫ এমবির চেয়ে বড়।');
+      const backup = JSON.parse(await file.text());
+      if (!Array.isArray(backup?.floors) || !backup.floors.length) {
+        throw new Error('ফাইলটি সঠিক ব্যাকআপ ফাইল নয়।');
+      }
+      await restoreBackupData(backup);
+      showToast('✅ ব্যাকআপ থেকে তথ্য ফিরিয়ে আনা হয়েছে।');
+    } catch (error) {
+      showToast(error instanceof SyntaxError ? 'ব্যাকআপ ফাইল পড়তে সমস্যা হয়েছে।' : error.message);
+    } finally {
+      setRestoring(false);
+    }
   };
 
-  const handleConfirmResetDemo = () => {
-    resetToDefaults();
-    setConfirmResetDemo(false);
-    showToast('🔄 সকল তথ্য প্রাথমিক ডেমো অবস্থায় রিসেট করা হয়েছে!');
+  const handleConfirmResetDemo = async () => {
+    if (restoring) return;
+    setRestoring(true);
+    try {
+      await resetToDefaults();
+      setConfirmResetDemo(false);
+      showToast('🔄 সকল তথ্য প্রাথমিক ডেমো অবস্থায় রিসেট করা হয়েছে।');
+    } catch (error) {
+      showToast(error.message);
+    } finally {
+      setRestoring(false);
+    }
   };
 
   return (
@@ -824,17 +839,7 @@ export default function BuildingSettingsTab({ onSwitchToToLetTab }) {
                 🔑 অ্যাডমিন পিন / পাসওয়ার্ড পরিবর্তন করুন
               </h3>
               <p className="adm-safety-box__desc">
-                বর্তমান পিন/পাসওয়ার্ড:{' '}
-                <strong>{showCurrentPin ? adminPin : '••••••••'}</strong>{' '}
-                <button
-                  type="button"
-                  className="adm-pin-reveal-inline"
-                  onClick={() => setShowCurrentPin((v) => !v)}
-                >
-                  {showCurrentPin ? '🙈 লুকান' : '👁️ দেখুন'}
-                </button>
-                <br />
-                যেকোনো দৈর্ঘ্যের নতুন পিন বা পাসওয়ার্ড লিখুন (সংখ্যা বা অক্ষর, কমপক্ষে ৪ অক্ষর):
+                নতুন গোপন পিন বা পাসওয়ার্ড লিখুন (৪ থেকে ৩২ অক্ষর):
               </p>
 
               <div className="adm-pin-change-row">
@@ -858,7 +863,7 @@ export default function BuildingSettingsTab({ onSwitchToToLetTab }) {
                     {showNewPin ? '🙈' : '👁️'}
                   </button>
                 </div>
-                <button type="submit" className="adm-unit-edit-btn">
+                <button type="submit" className="adm-unit-edit-btn" disabled={savingPin}>
                   🔑 নতুন পিন / পাসওয়ার্ড সেভ করুন
                 </button>
               </div>
@@ -887,6 +892,7 @@ export default function BuildingSettingsTab({ onSwitchToToLetTab }) {
                     type="file"
                     accept=".json,application/json"
                     onChange={handleRestoreBackupFile}
+                    disabled={restoring}
                     className="adm-sr-file-input"
                   />
                   📤 ব্যাকআপ ফাইল থেকে তথ্য ফিরিয়ে আনুন (Restore)
@@ -910,6 +916,7 @@ export default function BuildingSettingsTab({ onSwitchToToLetTab }) {
                         type="button"
                         className="adm-reset-confirm__yes"
                         onClick={handleConfirmResetDemo}
+                        disabled={restoring}
                       >
                         হ্যাঁ, রিসেট করুন
                       </button>

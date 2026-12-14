@@ -91,7 +91,7 @@ async function listChildren(drive, parentId, extraQuery = '') {
       q,
       pageToken,
       pageSize: 100,
-      fields: 'nextPageToken, files(id, name, mimeType, size, webViewLink, createdTime, permissions(id, type, role))',
+      fields: 'nextPageToken, files(id, name, mimeType, size, webViewLink, createdTime)',
       supportsAllDrives: true,
       includeItemsFromAllDrives: true,
     });
@@ -100,31 +100,6 @@ async function listChildren(drive, parentId, extraQuery = '') {
   } while (pageToken);
 
   return files;
-}
-
-/** Ensure a Drive file has `anyone: reader` permission so public thumbnails & video embeds work. */
-export async function ensureFilePublic(fileId, driveInstance = null) {
-  const drive = driveInstance || getDriveClient();
-  try {
-    await drive.permissions.create({
-      fileId,
-      requestBody: { role: 'reader', type: 'anyone' },
-      supportsAllDrives: true,
-    });
-    return true;
-  } catch (err) {
-    // Some inherited shared permissions may already grant public read or deny resharing
-    if (err?.code === 409) return true;
-    return false;
-  }
-}
-
-async function ensurePublicIfMissing(drive, file) {
-  const perms = file.permissions || [];
-  const hasAnyone = perms.some((p) => p.type === 'anyone' && p.role === 'reader');
-  if (!hasAnyone) {
-    await ensureFilePublic(file.id, drive);
-  }
 }
 
 /** Find a child folder by exact name inside `parentId`, or create it if missing. */
@@ -231,19 +206,13 @@ export async function scanUnitFolder(unitFolderId, unitId = '', driveInstance = 
   const mainVideo =
     rootVideos.find((v) => /full/i.test(v.name)) || rootVideos[0] || null;
 
-  if (mainVideo) {
-    await ensurePublicIfMissing(drive, mainVideo);
-  }
-
   // Scan every room subfolder in parallel
   const rawSections = await Promise.all(
     subfolders.map(async (subfolder) => {
       const folderFiles = await listChildren(drive, subfolder.id);
       const mediaFiles = folderFiles.filter(
-        (f) => f.mimeType.startsWith('image/') || f.mimeType.startsWith('video/')
+        (f) => (f.mimeType.startsWith('image/') && f.mimeType !== 'image/svg+xml') || f.mimeType.startsWith('video/')
       );
-
-      await Promise.all(mediaFiles.map((f) => ensurePublicIfMissing(drive, f)));
 
       mediaFiles.sort((a, b) => a.name.localeCompare(b.name, 'en'));
 
@@ -274,10 +243,9 @@ export async function scanUnitFolder(unitFolderId, unitId = '', driveInstance = 
   const looseMedia = rootFiles.filter(
     (f) =>
       f.id !== mainVideo?.id &&
-      (f.mimeType.startsWith('image/') || f.mimeType.startsWith('video/'))
+      ((f.mimeType.startsWith('image/') && f.mimeType !== 'image/svg+xml') || f.mimeType.startsWith('video/'))
   );
   if (looseMedia.length > 0) {
-    await Promise.all(looseMedia.map((f) => ensurePublicIfMissing(drive, f)));
     rawSections.push({
       id: `drive-loose-${unitFolderId}`,
       driveFolderId: unitFolderId,
@@ -365,11 +333,40 @@ export async function syncAllUnitsFromDrive() {
   };
 }
 
+/**
+ * Check parent metadata before altering Drive objects. The OAuth account may also
+ * have access to personal files outside the rental folder.
+ */
+async function scopedDriveEntry(drive, fileId, { folder = false, directParent } = {}) {
+  const root = getRootFolderId();
+  const visited = new Set();
+  let current = fileId;
+  let entry;
+
+  while (current && current !== root && visited.size < 20 && !visited.has(current)) {
+    visited.add(current);
+    const { data } = await drive.files.get({
+      fileId: current,
+      fields: 'id,name,mimeType,parents,trashed,capabilities(canTrash,canRemoveMyDriveParent)',
+      supportsAllDrives: true,
+    });
+    entry ||= data;
+    if (data.trashed || (visited.size === 1 && directParent && !data.parents?.includes(directParent))) break;
+    current = data.parents?.[0];
+  }
+
+  if (current !== root || !entry || (folder && entry.mimeType !== FOLDER_MIME)) {
+    throw Object.assign(new Error('Choose an item inside the configured rental Drive folder.'), { status: 403 });
+  }
+  return entry;
+}
+
 /** Sync a single unit from Drive (using an explicit folder ID if provided, else auto-discover). */
 export async function syncSingleUnitFromDrive(unitId, explicitFolderId = '') {
   const drive = getDriveClient();
   const folderId =
     explicitFolderId || (await resolveUnitFolderId(drive, unitId, { createIfMissing: true }));
+  if (explicitFolderId) await scopedDriveEntry(drive, folderId, { folder: true });
   const result = await scanUnitFolder(folderId, unitId, drive);
   return {
     ...result,
@@ -384,6 +381,7 @@ export async function createRoomSubfolder(unitId, roomName, explicitUnitFolderId
   const unitFolderId =
     explicitUnitFolderId || (await resolveUnitFolderId(drive, unitId, { createIfMissing: true }));
 
+  if (explicitUnitFolderId) await scopedDriveEntry(drive, unitFolderId, { folder: true });
   const { folder, created } = await findOrCreateFolder(drive, unitFolderId, roomName);
   return {
     unitFolderId,
@@ -400,6 +398,7 @@ export async function createRoomSubfolder(unitId, roomName, explicitUnitFolderId
 /** Rename an existing Drive folder or file. */
 export async function renameDriveEntry(fileId, newName) {
   const drive = getDriveClient();
+  await scopedDriveEntry(drive, fileId, { folder: true });
   const res = await drive.files.update({
     fileId,
     requestBody: { name: String(newName).trim() },
@@ -420,6 +419,7 @@ export async function resolveUploadTargetFolder({
   const drive = getDriveClient();
   const resolvedUnitFolderId =
     unitFolderId || (await resolveUnitFolderId(drive, unitId, { createIfMissing: true }));
+  if (unitFolderId) await scopedDriveEntry(drive, unitFolderId, { folder: true });
 
   if (isMainVideo) {
     return {
@@ -429,6 +429,7 @@ export async function resolveUploadTargetFolder({
   }
 
   if (roomFolderId) {
+    await scopedDriveEntry(drive, roomFolderId, { folder: true, directParent: resolvedUnitFolderId });
     return {
       unitFolderId: resolvedUnitFolderId,
       targetFolderId: roomFolderId,
@@ -449,26 +450,16 @@ export async function resolveUploadTargetFolder({
   };
 }
 
-/** Upload a local temp file into a Drive folder, set public reader permission, and return item metadata. */
+/** Upload a local temp file into a Drive folder, and return item metadata. */
 export async function uploadTempFileToDrive({
   tempPath,
   originalName,
   mimeType,
-  unitId,
   unitFolderId,
-  roomFolderId,
-  roomName,
+  targetFolderId,
   isMainVideo = false,
 }) {
   const drive = getDriveClient();
-  const resolved = await resolveUploadTargetFolder({
-    unitId,
-    unitFolderId,
-    roomFolderId,
-    roomName,
-    isMainVideo,
-  });
-  const targetFolderId = resolved.targetFolderId;
 
   const ext = path.extname(originalName || '') || (mimeType?.startsWith('video/') ? '.mp4' : '.jpg');
   const uploadFileName = isMainVideo ? `full_video${ext}` : originalName;
@@ -487,13 +478,12 @@ export async function uploadTempFileToDrive({
   });
 
   const file = created.data;
-  await ensureFilePublic(file.id, drive);
 
   const isVideo = Boolean(file.mimeType?.startsWith('video/'));
 
   return {
     targetFolderId,
-    unitFolderId: resolved.unitFolderId,
+    unitFolderId,
     item: {
       id: `drive-${file.id}`,
       driveFileId: file.id,
@@ -508,16 +498,11 @@ export async function uploadTempFileToDrive({
   };
 }
 
-/** Delete/trash a Drive file or folder, or remove from shared parent folder if owned by another user. */
+/** Trash a rental Drive item or unlink it from its verified project folder. */
 export async function deleteOrUnlinkDriveItem(fileId, parentFolderId = '') {
   const drive = getDriveClient();
-  const meta = await drive.files.get({
-    fileId,
-    fields: 'id, name, mimeType, capabilities(canDelete, canTrash, canRemoveMyDriveParent)',
-    supportsAllDrives: true,
-  });
-
-  const caps = meta.data.capabilities || {};
+  const entry = await scopedDriveEntry(drive, fileId, { directParent: parentFolderId });
+  const caps = entry.capabilities || {};
 
   if (caps.canTrash) {
     await drive.files.update({
@@ -526,14 +511,6 @@ export async function deleteOrUnlinkDriveItem(fileId, parentFolderId = '') {
       supportsAllDrives: true,
     });
     return { action: 'trashed', fileId };
-  }
-
-  if (caps.canDelete) {
-    await drive.files.delete({
-      fileId,
-      supportsAllDrives: true,
-    });
-    return { action: 'deleted', fileId };
   }
 
   if (caps.canRemoveMyDriveParent && parentFolderId) {
@@ -550,16 +527,18 @@ export async function deleteOrUnlinkDriveItem(fileId, parentFolderId = '') {
   throw err;
 }
 
-/** Fetch metadata and ensure public permission for a manually pasted Drive File ID. */
-export async function inspectAndPublishDriveFile(fileId) {
+/** Read media metadata for a manually pasted Drive file. */
+export async function inspectDriveMedia(fileId) {
   const drive = getDriveClient();
-  await ensureFilePublic(fileId, drive);
   const res = await drive.files.get({
     fileId,
     fields: 'id, name, mimeType, webViewLink',
     supportsAllDrives: true,
   });
   const file = res.data;
+  if (!/^(?:image|video)\//.test(file.mimeType || '') || file.mimeType === 'image/svg+xml') {
+    throw Object.assign(new Error('Choose a supported photo or video.'), { status: 415 });
+  }
   return {
     id: file.id,
     name: file.name,
@@ -632,10 +611,10 @@ export async function openDriveVideoStream(fileId, rangeHeader = '') {
   }
 
   const totalSize = Number(meta.size || 0);
-  const mimeType =
-    meta.mimeType && meta.mimeType !== 'application/octet-stream'
-      ? meta.mimeType
-      : 'video/mp4';
+  const mimeType = String(meta.mimeType || '').toLowerCase();
+  if (!/^video\/[a-z0-9.+-]+$/.test(mimeType)) {
+    throw Object.assign(new Error('Unsupported video format.'), { status: 415 });
+  }
 
   const parsedRange = parseByteRange(rangeHeader, totalSize);
   if (parsedRange?.invalid) {
@@ -703,7 +682,6 @@ const WEB_SAFE_IMAGE_MIMES = new Set([
   'image/webp',
   'image/gif',
   'image/avif',
-  'image/svg+xml',
 ]);
 
 async function getDriveImageMeta(drive, fileId, { bypassCache = false } = {}) {
@@ -725,6 +703,25 @@ async function getDriveImageMeta(drive, fileId, { bypassCache = false } = {}) {
   return meta;
 }
 
+async function fetchGoogleThumbnail(rawUrl) {
+  let url = new URL(rawUrl);
+  const signal = AbortSignal.timeout(8000);
+  for (let redirects = 0; redirects <= 3; redirects += 1) {
+    const allowed = ['drive.google.com', 'drive.usercontent.google.com', 'googleusercontent.com']
+      .includes(url.hostname) || url.hostname.endsWith('.googleusercontent.com');
+    if (url.protocol !== 'https:' || !allowed || url.port || url.username || url.password) return null;
+
+    const response = await fetch(url, { redirect: 'manual', signal });
+    if (response.status < 300 || response.status >= 400) return response;
+
+    const location = response.headers.get('location');
+    await response.body?.cancel();
+    if (!location) return null;
+    url = new URL(location, url);
+  }
+  return null;
+}
+
 /**
  * Fetch a Google Drive converted thumbnail (for iPhone .heic/.heif, non-web image formats,
  * or video poster thumbnails) server-side so browser referer/CORS/429 blocks never happen.
@@ -744,21 +741,18 @@ async function fetchDriveConvertedThumbnail(meta, sizePx = 1600) {
 
   for (const url of candidates) {
     try {
-      const resp = await fetch(url, {
-        redirect: 'follow',
-        headers: {
-          'User-Agent': 'Mozilla/5.0',
-        },
-      });
-      const ct = resp.headers.get('content-type') || '';
-      if (resp.ok && ct.startsWith('image/') && resp.body) {
+      const resp = await fetchGoogleThumbnail(url);
+      if (!resp) continue;
+      const ct = (resp.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+      if (resp.ok && WEB_SAFE_IMAGE_MIMES.has(ct) && resp.body) {
         const len = resp.headers.get('content-length');
         return {
-          mimeType: ct.split(';')[0].trim() || 'image/jpeg',
+          mimeType: ct,
           contentLength: len ? Number(len) : null,
           stream: Readable.fromWeb(resp.body),
         };
       }
+      await resp.body?.cancel();
     } catch {
       // try next candidate
     }
@@ -797,11 +791,11 @@ export async function openDriveImageStream(fileId) {
     if (thumb) {
       return thumb;
     }
-    if (isVideoPoster) {
-      const err = new Error('Video thumbnail not available yet.');
-      err.status = 404;
-      throw err;
-    }
+    throw Object.assign(new Error('Media thumbnail is unavailable.'), { status: 404 });
+  }
+
+  if (!WEB_SAFE_IMAGE_MIMES.has(rawMime)) {
+    throw Object.assign(new Error('Unsupported photo format.'), { status: 415 });
   }
 
   // Standard authenticated Drive media download stream
@@ -816,12 +810,7 @@ export async function openDriveImageStream(fileId) {
     }
   );
 
-  const normalizedMime =
-    rawMime === 'image/jpg'
-      ? 'image/jpeg'
-      : WEB_SAFE_IMAGE_MIMES.has(rawMime)
-        ? rawMime
-        : 'image/jpeg';
+  const normalizedMime = rawMime === 'image/jpg' ? 'image/jpeg' : rawMime;
   const totalSize = Number(meta.size || 0);
 
   return {

@@ -28,16 +28,23 @@ export function getPool() {
   }
 
   if (!pool) {
+    const url = new URL(connectionString);
+    const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+    const localWithoutTls = local && url.searchParams.get('sslmode') === 'disable';
+    // pg connection-string SSL options override the explicit TLS settings.
+    for (const key of ['ssl', 'sslmode', 'sslcert', 'sslkey', 'sslrootcert', 'uselibpqcompat']) {
+      url.searchParams.delete(key);
+    }
     pool = new Pool({
-      connectionString,
-      ssl: { rejectUnauthorized: false },
+      connectionString: url.href,
+      ssl: localWithoutTls ? false : { rejectUnauthorized: true },
       max: 10,
       idleTimeoutMillis: 30000,
       connectionTimeoutMillis: 15000,
     });
 
     pool.on('error', (err) => {
-      console.error('[db] Unexpected PostgreSQL pool error:', err.message);
+      console.error('[db] Unexpected PostgreSQL pool error:', err?.code || err?.name || 'unknown');
     });
   }
 

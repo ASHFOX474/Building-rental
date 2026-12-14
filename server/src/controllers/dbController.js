@@ -1,6 +1,8 @@
 import { isDbConfigured } from '../config/db.js';
 import {
   getHydratedState,
+  readAdminCredential,
+  upgradeAdminCredential,
   sanitizeStateForPublic,
   updateUnitInDb,
   upsertPaymentInDb,
@@ -13,10 +15,12 @@ import {
   upsertMonthlyExpenseInDb,
 } from '../services/dbService.js';
 import {
-  extractBearerToken,
-  signAdminToken,
-  verifyAdminToken,
-  verifyPinMatch,
+  clearAdminSession,
+  hashAdminPin,
+  isStoredPinHash,
+  normalizePin,
+  setAdminSession,
+  verifyAdminPin,
 } from '../services/adminAuthService.js';
 
 function sendDbError(res, err) {
@@ -24,44 +28,19 @@ function sendDbError(res, err) {
     return res.status(503).json({
       ok: false,
       code: 'DB_NOT_CONFIGURED',
-      message: 'DATABASE_URL is not configured in server/.env',
-      messageBn: 'ডাটাবেজ সংযোগ (DATABASE_URL) কনফিগার করা নেই।',
+      message: 'Database service is unavailable.',
+      messageBn: 'ডাটাবেজ সংযোগ পাওয়া যাচ্ছে না।',
     });
   }
 
-  const status = err?.status && Number.isInteger(err.status) ? err.status : 500;
-  console.error('[db route error]', err?.message || err);
+  const status = Number.isInteger(err?.status) && err.status >= 400 && err.status < 500 ? err.status : 500;
+  if (status === 500) console.error('[db route error]', err?.code || err?.name || 'unknown');
   return res.status(status).json({
     ok: false,
-    code: err?.code || 'DB_ERROR',
-    message: err?.message || 'Database error',
+    code: 'DB_ERROR',
+    message: status < 500 ? err.message : 'Database request failed.',
     messageBn: err?.messageBn || '⚠️ ইন্টারনেট সংযোগ চেক করুন, ডাটা সেভ হয়নি',
   });
-}
-
-/**
- * Public-safe state endpoint (`GET /api/db/state`):
- * - Always strips occupied/owner unit rents, tenant details, ledger payments, expenses, and adminPin
- *   for unauthenticated visitors so nothing private appears in DevTools / Network tab.
- * - If a valid Admin Bearer token is provided, returns the full unredacted state.
- */
-export async function getState(req, res) {
-  try {
-    const fullState = await getHydratedState();
-    const token = extractBearerToken(req);
-    if (token && verifyAdminToken(token, fullState.settings?.adminPin)) {
-      return res.json({ ok: true, connected: true, scope: 'admin', ...fullState });
-    }
-    return res.json({
-      ok: true,
-      connected: true,
-      scope: 'public',
-      ...(token ? { adminTokenInvalid: true } : {}),
-      ...sanitizeStateForPublic(fullState),
-    });
-  } catch (err) {
-    return sendDbError(res, err);
-  }
 }
 
 /** Strictly sanitized public building state (`GET /api/db/public-state`). */
@@ -79,52 +58,59 @@ export async function getPublicState(_req, res) {
   }
 }
 
-/** Authenticated Admin state endpoint (`GET /api/db/admin/state`) returning all unit rents & ledgers. */
-export async function getAdminState(req, res) {
+export async function getAdminState(_req, res) {
   try {
-    const fullState = await getHydratedState();
-    const token = extractBearerToken(req);
-    if (!token || !verifyAdminToken(token, fullState.settings?.adminPin)) {
-      return res.status(401).json({
-        ok: false,
-        code: 'UNAUTHORIZED',
-        message: 'Admin authentication required.',
-        messageBn: 'অনুগ্রহ করে অ্যাডমিন পিন দিয়ে লগইন করুন।',
-      });
-    }
-    return res.json({ ok: true, connected: true, scope: 'admin', ...fullState });
+    const state = await getHydratedState();
+    return res.json({ ok: true, connected: true, scope: 'admin', ...state });
   } catch (err) {
     return sendDbError(res, err);
   }
 }
 
-/** Verify Admin PIN/password against Neon DB (`POST /api/db/admin/login`) and return signed token + full state. */
 export async function postAdminLogin(req, res) {
   try {
-    const enteredPin = String(req.body?.pin ?? '').trim();
-    const fullState = await getHydratedState();
-    const activePin = fullState.settings?.adminPin || '1234';
+    const pin = normalizePin(req.body?.pin);
+    const { stored, credential } = await readAdminCredential();
+    if (!credential) {
+      return res.status(503).json({
+        ok: false,
+        code: 'ADMIN_SETUP_REQUIRED',
+        messageBn: 'অ্যাডমিন লগইন এখনো সেটআপ করা হয়নি।',
+      });
+    }
 
-    if (!verifyPinMatch(enteredPin, activePin)) {
+    if (!await verifyAdminPin(pin, credential)) {
       return res.status(401).json({
         ok: false,
         code: 'INVALID_PIN',
         message: 'Invalid Admin PIN or password.',
-        messageBn: '❌ পিন বা পাসওয়ার্ড সঠিক নয়! অনুগ্রহ করে আবার চেষ্টা করুন।',
+        messageBn: 'পিন বা পাসওয়ার্ড সঠিক নয়।',
       });
     }
 
-    const token = signAdminToken(activePin);
-    return res.json({
-      ok: true,
-      connected: true,
-      scope: 'admin',
-      token,
-      ...fullState,
-    });
+    let nextCredential = credential;
+    if (!isStoredPinHash(stored)) {
+      nextCredential = await hashAdminPin(pin);
+      if (!await upgradeAdminCredential(stored, nextCredential)) {
+        const current = await readAdminCredential();
+        if (!await verifyAdminPin(pin, current.credential)) {
+          return res.status(409).json({ ok: false, message: 'Please sign in again.' });
+        }
+        nextCredential = current.credential;
+      }
+    }
+
+    const state = await getHydratedState();
+    setAdminSession(req, res, nextCredential);
+    return res.json({ ok: true, connected: true, scope: 'admin', ...state });
   } catch (err) {
     return sendDbError(res, err);
   }
+}
+
+export function postAdminLogout(req, res) {
+  clearAdminSession(req, res);
+  res.status(204).end();
 }
 
 export async function patchUnit(req, res) {
@@ -187,14 +173,9 @@ export async function deleteFloor(req, res) {
 
 export async function patchSettings(req, res) {
   try {
-    const state = await updateSettingsInDb(req.body || {});
-    const pinChanged = req.body?.admin_pin !== undefined || req.body?.adminPin !== undefined;
-    const token = pinChanged ? signAdminToken(state.settings?.adminPin) : undefined;
-    res.json({
-      ok: true,
-      ...(token ? { token } : {}),
-      ...state,
-    });
+    const { state, nextCredential } = await updateSettingsInDb(req.body || {}, req.adminCredential);
+    if (nextCredential) setAdminSession(req, res, nextCredential);
+    res.json({ ok: true, ...state });
   } catch (err) {
     sendDbError(res, err);
   }

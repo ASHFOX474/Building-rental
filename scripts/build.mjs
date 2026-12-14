@@ -21,13 +21,13 @@ function runNpm(args, label) {
 // 1. Install server runtime dependencies if missing or running in cloud/CI build (Render.com)
 const hasServerDeps = fs.existsSync(path.join(SERVER_DIR, 'node_modules/express'));
 if (isCloudBuild || !hasServerDeps) {
-  runNpm(['--prefix', 'server', 'install', '--omit=dev'], 'Installing server dependencies');
+  runNpm(['--prefix', 'server', 'ci', '--omit=dev'], 'Installing server dependencies');
 }
 
 // 2. Install client dependencies (explicitly --include=dev so Vite is installed even when NODE_ENV=production)
 const hasClientVite = fs.existsSync(path.join(CLIENT_DIR, 'node_modules/vite'));
 if (isCloudBuild || !hasClientVite) {
-  runNpm(['--prefix', 'client', 'install', '--include=dev'], 'Installing client build dependencies');
+  runNpm(['--prefix', 'client', 'ci', '--include=dev'], 'Installing client build dependencies');
 }
 
 // 3. Build Vite React frontend into client/dist

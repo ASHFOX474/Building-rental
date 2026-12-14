@@ -1,87 +1,48 @@
-/**
- * Shared persistent Admin authentication storage helper.
- * Persists the verified Admin session token in `localStorage` so the installed
- * "মনি লজ অ্যাডমিন" PWA stays logged in across restarts until explicit "লগআউট",
- * while unauthenticated public visitors never receive private admin data or occupied rents.
- */
+// The browser stores the session in an HttpOnly cookie. The local flag only
+// controls navigation and synchronizes the UI between same-origin tabs.
+const ADMIN_AUTH_KEY = 'moni_lodge_admin_ui_v2';
+const ADMIN_AUTH_EVENT = 'moni-lodge:admin-auth-change';
+let locallyAuthenticated = false;
 
-export const ADMIN_AUTH_KEY = 'moni_lodge_admin_unlocked_v1';
-export const ADMIN_TOKEN_KEY = 'moni_lodge_admin_token_v1';
-export const ADMIN_AUTH_EVENT = 'moni-lodge:admin-auth-change';
-
-/** Read the persisted Admin Bearer token (empty string if logged out). */
-export function getAdminToken() {
-  try {
-    return String(localStorage.getItem(ADMIN_TOKEN_KEY) || '').trim();
-  } catch {
-    return '';
-  }
-}
-
-/** Read whether the current browser/PWA has an active verified Admin login. */
 export function isAdminAuthenticated() {
   try {
-    const token = getAdminToken();
-    const flag = localStorage.getItem(ADMIN_AUTH_KEY);
-    return Boolean(token) && flag === 'true';
+    localStorage.removeItem('moni_lodge_admin_token_v1');
+    localStorage.removeItem('moni_lodge_admin_unlocked_v1');
+    return locallyAuthenticated || localStorage.getItem(ADMIN_AUTH_KEY) === 'true';
   } catch {
-    return false;
+    return locallyAuthenticated;
   }
 }
 
-/** Persist verified Admin login token in `localStorage` and notify all mounted listeners. */
-export function setAdminAuthenticated(token) {
-  const cleanToken = String(token || '').trim();
-  if (!cleanToken) return;
+function setLocalAuth(authenticated) {
+  locallyAuthenticated = authenticated;
   try {
-    localStorage.setItem(ADMIN_AUTH_KEY, 'true');
-    localStorage.setItem(ADMIN_TOKEN_KEY, cleanToken);
-    sessionStorage.removeItem(ADMIN_AUTH_KEY);
+    if (authenticated) localStorage.setItem(ADMIN_AUTH_KEY, 'true');
+    else localStorage.removeItem(ADMIN_AUTH_KEY);
   } catch {
-    // ignore storage quota / privacy mode errors
+    // The session still works when local storage is disabled.
   }
-
-  if (typeof window !== 'undefined') {
-    window.dispatchEvent(
-      new CustomEvent(ADMIN_AUTH_EVENT, { detail: { authenticated: true } })
-    );
-  }
+  window.dispatchEvent(new Event(ADMIN_AUTH_EVENT));
 }
 
-/** Clear Admin login and token from storage and notify all listeners immediately. */
+export function setAdminAuthenticated() {
+  setLocalAuth(true);
+}
+
 export function clearAdminAuthenticated() {
-  try {
-    localStorage.removeItem(ADMIN_AUTH_KEY);
-    localStorage.removeItem(ADMIN_TOKEN_KEY);
-    sessionStorage.removeItem(ADMIN_AUTH_KEY);
-  } catch {
-    // ignore storage errors
-  }
-
-  if (typeof window !== 'undefined') {
-    window.dispatchEvent(
-      new CustomEvent(ADMIN_AUTH_EVENT, { detail: { authenticated: false } })
-    );
-  }
+  setLocalAuth(false);
 }
 
-/**
- * Subscribe to admin login/logout updates in both the current tab and other tabs.
- * Returns an unsubscribe cleanup function.
- */
 export function subscribeAdminAuth(callback) {
-  if (typeof window === 'undefined') return () => {};
-
   const handleCustom = () => callback(isAdminAuthenticated());
   const handleStorage = (event) => {
-    if (!event.key || event.key === ADMIN_AUTH_KEY || event.key === ADMIN_TOKEN_KEY) {
-      callback(isAdminAuthenticated());
+    if (event.key === ADMIN_AUTH_KEY || !event.key) {
+      locallyAuthenticated = event.newValue === 'true';
+      handleCustom();
     }
   };
-
   window.addEventListener(ADMIN_AUTH_EVENT, handleCustom);
   window.addEventListener('storage', handleStorage);
-
   return () => {
     window.removeEventListener(ADMIN_AUTH_EVENT, handleCustom);
     window.removeEventListener('storage', handleStorage);

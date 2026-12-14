@@ -9,7 +9,7 @@ import {
   renameDriveFolderApi,
   uploadFilesToDriveApi,
   deleteDriveItemApi,
-  ensureDriveFilePublicApi,
+  inspectDriveMediaApi,
   resolveDriveImageUrl,
 } from '../../api/driveApi.js';
 
@@ -307,7 +307,7 @@ export default function ToLetMediaTab({ initialUnitId = 'E1' }) {
     const extractedId = extractDriveFileId(trimmed);
     if (extractedId) {
       try {
-        const res = await ensureDriveFilePublicApi(extractedId);
+        const res = await inspectDriveMediaApi(extractedId);
         updateUnit(selectedUnit.id, {
           driveVideoId: extractedId,
           mainVideoFileName: res?.file?.name || 'Google Drive Video',
@@ -560,7 +560,7 @@ export default function ToLetMediaTab({ initialUnitId = 'E1' }) {
     let detectedName = '';
     if (extractedId) {
       try {
-        const res = await ensureDriveFilePublicApi(extractedId);
+        const res = await inspectDriveMediaApi(extractedId);
         if (res?.file) {
           detectedType = res.file.type || detectedType;
           detectedName = res.file.labelBn || '';

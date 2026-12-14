@@ -1,59 +1,103 @@
-import crypto from 'node:crypto';
+import { createHmac, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
+import { promisify } from 'node:util';
+import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 
-const BN_DIGITS = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
+const deriveKey = promisify(scrypt);
+const scryptOptions = { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 };
+const hashPattern = /^scrypt:([a-f0-9]{32}):([a-f0-9]{64})$/;
+const bcryptPattern = /^\$2[aby]\$(?:1[0-6])\$[./A-Za-z0-9]{53}$/;
+const sessionLifetime = 30 * 24 * 60 * 60;
+const fallbackSessionKey = randomBytes(32);
+const banglaDigits = '০১২৩৪৫৬৭৮৯';
+let warnedAboutSessionKey = false;
 
-/** Convert Bangla numerals (০-৯) to ASCII digits (0-9) while preserving letters/symbols. */
-export function toAsciiDigitsServer(value) {
-  return String(value ?? '').replace(/[০-৯]/g, (d) => String(BN_DIGITS.indexOf(d)));
+export const ADMIN_COOKIE = 'moni_lodge_admin_session';
+
+export function normalizePin(value) {
+  if (typeof value !== 'string') return '';
+  const normalized = value.trim().replace(/[০-৯]/g, (digit) => String(banglaDigits.indexOf(digit)));
+  return normalized.length >= 4 && normalized.length <= 32 ? normalized : '';
 }
 
-/**
- * Derive a deterministic signing secret tied to server config + current Admin PIN.
- * - Remains stable across Render.com restarts/re-deploys (so installed Admin PWAs stay logged in)
- * - Automatically invalidates old tokens whenever the Admin PIN/password is changed
- */
-function deriveSigningSecret(activePin) {
-  const base =
-    process.env.JWT_SECRET ||
-    process.env.DATABASE_URL ||
-    'moni-lodge-local-fallback-secret';
-  return crypto
-    .createHash('sha256')
-    .update(`moni-lodge-admin-v1::${base}::${String(activePin || '').trim()}`)
-    .digest('hex');
+export function getAdminCredential(stored) {
+  if (typeof stored === 'string' && hashPattern.test(stored)) return stored;
+  const legacy = normalizePin(stored);
+  if (legacy && legacy !== '1234') return legacy;
+  const bootstrap = process.env.ADMIN_PIN_HASH?.trim() || '';
+  return hashPattern.test(bootstrap) || bcryptPattern.test(bootstrap) ? bootstrap : '';
 }
 
-/** Compare user-entered PIN/password against stored Neon DB admin_pin (supporting Bangla digits). */
-export function verifyPinMatch(enteredPin, storedPin) {
-  const entered = String(enteredPin || '').trim();
-  const stored = String(storedPin || '1234').trim();
-  if (!entered || !stored) return false;
-  return (
-    entered === stored ||
-    toAsciiDigitsServer(entered) === toAsciiDigitsServer(stored)
-  );
+export async function hashAdminPin(pin) {
+  const salt = randomBytes(16).toString('hex');
+  const key = await deriveKey(pin, salt, 32, scryptOptions);
+  return `scrypt:${salt}:${key.toString('hex')}`;
 }
 
-/** Issue a persistent signed JWT for authenticated Admin sessions. */
-export function signAdminToken(activePin) {
-  return jwt.sign({ role: 'admin' }, deriveSigningSecret(activePin));
+export async function verifyAdminPin(pin, credential) {
+  if (!pin || pin === '1234' || !credential) return false;
+  const match = hashPattern.exec(credential);
+  if (match) {
+    const actual = await deriveKey(pin, match[1], 32, scryptOptions);
+    return timingSafeEqual(actual, Buffer.from(match[2], 'hex'));
+  }
+  if (bcryptPattern.test(credential)) {
+    return Buffer.byteLength(pin) <= 72 && await bcrypt.compare(pin, credential);
+  }
+
+  const actual = Buffer.from(pin);
+  const expected = Buffer.from(credential);
+  return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
 
-/** Validate a Bearer JWT against the currently active Admin PIN. */
-export function verifyAdminToken(token, activePin) {
-  if (!token || typeof token !== 'string') return false;
+export function isStoredPinHash(value) {
+  return typeof value === 'string' && hashPattern.test(value);
+}
+
+function sessionKey() {
+  const configured = process.env.JWT_SECRET?.trim();
+  if (configured && Buffer.byteLength(configured) >= 32) return configured;
+  if (!warnedAboutSessionKey) {
+    warnedAboutSessionKey = true;
+    console.warn('[auth] Using a process-local session key. Configure a unique JWT_SECRET of at least 32 bytes for persistent sessions.');
+  }
+  return fallbackSessionKey;
+}
+
+function credentialVersion(key, credential) {
+  return createHmac('sha256', key).update('moni-lodge-credential:').update(credential).digest('hex');
+}
+
+function cookieOptions(req) {
+  return { httpOnly: true, secure: req.secure || Boolean(process.env.RENDER), sameSite: 'strict', path: '/api' };
+}
+
+export function setAdminSession(req, res, credential) {
+  const key = sessionKey();
+  const token = jwt.sign({ version: credentialVersion(key, credential) }, key, {
+    algorithm: 'HS256',
+    issuer: 'moni-lodge',
+    audience: 'moni-lodge-admin',
+    expiresIn: sessionLifetime,
+  });
+  res.cookie(ADMIN_COOKIE, token, { ...cookieOptions(req), maxAge: sessionLifetime * 1000 });
+}
+
+export function clearAdminSession(req, res) {
+  res.clearCookie(ADMIN_COOKIE, cookieOptions(req));
+}
+
+export function verifyAdminSession(token, credential) {
+  if (!token || !credential) return false;
   try {
-    const decoded = jwt.verify(token.trim(), deriveSigningSecret(activePin));
-    return decoded?.role === 'admin';
+    const key = sessionKey();
+    const payload = jwt.verify(token, key, {
+      algorithms: ['HS256'],
+      issuer: 'moni-lodge',
+      audience: 'moni-lodge-admin',
+    });
+    return payload.version === credentialVersion(key, credential);
   } catch {
     return false;
   }
-}
-
-/** Extract Bearer token from an Express request's Authorization header. */
-export function extractBearerToken(req) {
-  const header = String(req.headers?.authorization || '').trim();
-  if (!header.toLowerCase().startsWith('bearer ')) return '';
-  return header.slice(7).trim();
 }
