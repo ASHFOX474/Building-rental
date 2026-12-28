@@ -1,23 +1,75 @@
-/* "Terracotta & Chuna" (পোড়ামাটি ও চুন) palette — see docs/public_page_specification.txt §2.2 */
+/* ==========================================================================
+   Moni Lodge — Cinematic Twilight & Golden-Hour Architectural System
+   Deep obsidian-slate color grading, warm golden-amber & jade accents,
+   compact refined typography, and smooth scroll-choreographed motion.
+   ========================================================================== */
+
 :root {
-  --bg-chuna: #faf7f2;
-  --surface-sand: #f0ebe1;
-  --surface-white: #ffffff;
-  --ink: #1f2421;
-  --text-muted: #5c5852;
-  --terracotta: #c85a32;
+  /* Cinematic Atmospheric Surfaces */
+  --bg-canvas: #0b0f14;
+  --bg-canvas-deep: #070a0e;
+  --bg-chuna: #111720;
+  --surface-1: #121821;
+  --surface-2: #171f2b;
+  --surface-3: #1e2836;
+  --surface-glass: rgba(18, 24, 33, 0.76);
+  --surface-glass-strong: rgba(15, 20, 28, 0.9);
+  --surface-white: #131a24;
+  --surface-cream: #161e29;
+  --surface-sand: #1b2432;
+  --surface-sand-strong: #232f40;
+  --surface-dark: #090c10;
+  --surface-dark-elevated: #151c27;
 
-  --available: #2d6a4f;
-  --available-bg: #e8f5e9;
-  --occupied: #8c857b;
-  --occupied-bg: #e6e1d6;
-  --ochre: #d97706;
+  /* Crisp Architectural Paper (used exclusively inside CAD floorplan drawings) */
+  --surface-paper: #f3f5f8;
 
-  /* Admin ledger status colours */
-  --late: #b45309;
-  --late-bg: #fef3c7;
-  --unpaid: #b91c1c;
-  --unpaid-bg: #fee2e2;
+  /* Typography & Fine Specular Hairlines */
+  --ink: #f1f4f8;
+  --text-secondary: #c5ced8;
+  --text-muted: #8e9baa;
+  --text-subtle: #647182;
+  --hairline: rgba(255, 255, 255, 0.08);
+  --hairline-strong: rgba(255, 255, 255, 0.14);
+  --ink-soft: rgba(255, 255, 255, 0.07);
+  --ink-border: rgba(255, 255, 255, 0.13);
+
+  /* Cinematic Golden-Hour & Luminous Jade Accents */
+  --accent-gold: #e5a952;
+  --accent-gold-bright: #f2be6e;
+  --accent-gold-soft: rgba(229, 169, 82, 0.14);
+  --terracotta: #e5a952;
+  --terracotta-dark: #cc8f39;
+  --terracotta-soft: rgba(229, 169, 82, 0.13);
+
+  --available: #25c685;
+  --available-dark: #1ba96f;
+  --available-bg: rgba(37, 198, 133, 0.14);
+  --available-soft: rgba(37, 198, 133, 0.12);
+  --available-text: #6ee7b7;
+
+  --occupied: #6f7c8c;
+  --occupied-bg: rgba(142, 155, 170, 0.12);
+  --ochre: #f59e0b;
+
+  /* Status tokens (Public & Admin Ledger) */
+  --late: #f59e0b;
+  --late-bg: rgba(245, 158, 11, 0.14);
+  --unpaid: #f43f5e;
+  --unpaid-bg: rgba(244, 63, 94, 0.14);
+
+  /* Atmospheric Depth & Specular Shadows */
+  --shadow-plane: 0 18px 44px -18px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  --shadow-float: 0 28px 64px -20px rgba(0, 0, 0, 0.78), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  --shadow-card: var(--shadow-plane);
+  --shadow-card-hover: var(--shadow-float);
+  --shadow-cta: 0 10px 28px -8px rgba(229, 169, 82, 0.36);
+  --shadow-cta-green: 0 10px 28px -8px rgba(37, 198, 133, 0.34);
+
+  /* Deliberate, Unhurried Cinematic Easing */
+  --ease-out-expo: cubic-bezier(0.19, 1, 0.22, 1);
+  --ease-smooth: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-cinematic: cubic-bezier(0.22, 1, 0.36, 1);
 
   --font-heading: 'Hind Siliguri', sans-serif;
   --font-body: 'Noto Sans Bengali', sans-serif;
@@ -29,50 +81,291 @@
   box-sizing: border-box;
 }
 
+html {
+  scroll-behavior: smooth;
+  color-scheme: dark;
+  background-color: var(--bg-canvas);
+}
+
 body {
   margin: 0;
-  background: var(--bg-chuna);
+  min-height: 100vh;
+  background-color: var(--bg-canvas);
+  /* Multi-stop twilight & golden-hour color grading (static, zero fixed-repaint jank) */
+  background-image:
+    radial-gradient(ellipse 75% 48% at 14% 4%, rgba(56, 114, 176, 0.16) 0%, transparent 65%),
+    radial-gradient(ellipse 64% 44% at 88% 8%, rgba(229, 169, 82, 0.13) 0%, transparent 64%),
+    radial-gradient(ellipse 70% 50% at 50% 58%, rgba(37, 198, 133, 0.06) 0%, transparent 68%),
+    linear-gradient(180deg, #0b1017 0%, #0b0f14 45%, #090c11 100%);
   color: var(--ink);
   font-family: var(--font-body);
-  line-height: 1.6;
+  font-size: 13.5px;
+  line-height: 1.56;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+@media (max-width: 768px) {
+  body {
+    font-size: 12.5px;
+    line-height: 1.52;
+  }
 }
 
 h1,
 h2,
-h3 {
+h3,
+h4 {
   font-family: var(--font-heading);
+  letter-spacing: -0.015em;
+  color: var(--ink);
 }
 
-/* Subtle global Bangla save-failure toast for optimistic Neon DB mutations */
+.ml-icon {
+  flex-shrink: 0;
+  vertical-align: middle;
+}
+
+/* ==========================================================================
+   Cinematic Page & Scroll-Triggered Reveal Choreography
+   - Deliberate 0.68s–0.88s motion (never rushed)
+   - Root wrappers (.ml-page-enter) use opacity ONLY so fixed overlays stay safe
+   ========================================================================== */
+
+@keyframes ml-page-fade {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes ml-editorial-reveal {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 20px, 0) scale(0.988);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.ml-page-enter {
+  animation: ml-page-fade 0.68s var(--ease-cinematic) both;
+}
+
+.ml-reveal {
+  animation: ml-editorial-reveal 0.82s var(--ease-smooth) both;
+}
+
+.ml-reveal--d1 {
+  animation-delay: 0.1s;
+}
+
+.ml-reveal--d2 {
+  animation-delay: 0.2s;
+}
+
+.ml-reveal--d3 {
+  animation-delay: 0.3s;
+}
+
+/* Scroll-Triggered Viewport Transitions (driven by useScrollReveal) */
+[data-reveal] {
+  opacity: 0;
+  will-change: opacity, transform;
+  transition:
+    opacity 0.86s var(--ease-smooth),
+    transform 0.86s var(--ease-smooth),
+    filter 0.72s var(--ease-smooth);
+}
+
+[data-reveal="up"],
+[data-reveal=""] {
+  transform: translate3d(0, 28px, 0) scale(0.988);
+  filter: blur(3px);
+}
+
+[data-reveal="scale"] {
+  transform: translate3d(0, 18px, 0) scale(0.968);
+  filter: blur(4px);
+}
+
+[data-reveal="left"] {
+  transform: translate3d(-24px, 0, 0);
+  filter: blur(3px);
+}
+
+[data-reveal="right"] {
+  transform: translate3d(24px, 0, 0);
+  filter: blur(3px);
+}
+
+[data-reveal].is-revealed {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+  filter: blur(0);
+}
+
+[data-reveal-delay="1"] {
+  transition-delay: 0.09s;
+}
+
+[data-reveal-delay="2"] {
+  transition-delay: 0.18s;
+}
+
+[data-reveal-delay="3"] {
+  transition-delay: 0.27s;
+}
+
+/* Shimmer skeleton utility for flicker-free initial hydration */
+.ml-skeleton {
+  position: relative;
+  overflow: hidden;
+  background: var(--surface-2);
+  border: 1px solid var(--hairline);
+  border-radius: 16px;
+}
+
+.ml-skeleton::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.07) 50%,
+    transparent 100%
+  );
+  transform: translateX(-100%);
+  animation: ml-shimmer 1.8s ease-in-out infinite;
+}
+
+@keyframes ml-shimmer {
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+/* Public hydration skeleton layouts */
+.ml-skel-shell {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 14px 20px 40px;
+}
+
+.ml-skel-hero-split {
+  display: grid;
+  grid-template-columns: 1fr 1.3fr;
+  gap: 22px;
+  margin-top: 18px;
+  align-items: center;
+}
+
+.ml-skel-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: var(--surface-1);
+  border: 1px solid var(--hairline);
+  color: var(--text-muted);
+  font-family: var(--font-heading);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.ml-skel-pulse-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--available);
+  animation: ml-dot-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes ml-dot-pulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(0.7); opacity: 0.4; }
+}
+
+.ml-skel-fd-bento {
+  display: grid;
+  grid-template-columns: 1.7fr 1fr;
+  gap: 8px;
+  height: 300px;
+  margin: 18px 0;
+}
+
+.ml-skel-fd-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.85fr) minmax(290px, 1fr);
+  gap: 22px;
+}
+
+@media (max-width: 880px) {
+  .ml-skel-shell {
+    padding: 10px 14px 30px;
+  }
+  .ml-skel-hero-split,
+  .ml-skel-fd-bento,
+  .ml-skel-fd-grid {
+    grid-template-columns: 1fr;
+    height: auto;
+  }
+}
+
+/* Global Bangla save-failure toast */
 .db-save-error-toast {
   position: fixed;
   left: 50%;
-  bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
   transform: translateX(-50%);
-  z-index: 9999;
+  z-index: 10080;
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  max-width: min(92vw, 480px);
-  padding: 10px 16px;
-  border: 2px solid var(--ink);
-  border-radius: 14px;
-  background: var(--unpaid);
-  color: #ffffff;
+  max-width: min(92vw, 440px);
+  padding: 9px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(244, 63, 94, 0.4);
+  background: rgba(34, 12, 18, 0.94);
+  backdrop-filter: blur(12px);
+  color: #fecdd3;
   font-family: var(--font-heading);
-  font-size: 16px;
-  font-weight: 700;
-  box-shadow: 0 8px 24px rgba(31, 36, 33, 0.3);
+  font-size: 13px;
+  font-weight: 600;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.55);
 }
 
 .db-save-error-toast__close {
-  border: 1.5px solid rgba(255, 255, 255, 0.8);
+  border: 1px solid rgba(255, 255, 255, 0.25);
   border-radius: 50%;
-  width: 28px;
-  height: 28px;
+  width: 24px;
+  height: 24px;
   background: transparent;
   color: #ffffff;
-  font-weight: 700;
+  font-size: 12px;
   cursor: pointer;
   flex-shrink: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .ml-skeleton::after,
+  .ml-page-enter,
+  .ml-reveal {
+    animation: none !important;
+  }
+  [data-reveal] {
+    opacity: 1 !important;
+    transform: none !important;
+    filter: none !important;
+    transition: none !important;
+  }
 }
