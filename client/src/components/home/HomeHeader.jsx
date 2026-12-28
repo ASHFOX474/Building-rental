@@ -1,50 +1,60 @@
-import { toBanglaDigits } from '../../lib/bangla.js';
+import { formatTaka, toBanglaDigits } from '../../lib/bangla.js';
 
-/** Building name, perks line and the "শুধু খালি ফ্ল্যাট দেখুন" filter switch. */
-export default function HomeHeader({ building, availableCount, onlyAvailable, onToggle }) {
+/**
+ * Compact Cinematic Architectural Masthead.
+ * Never mentions advance booking; cleanly shows vacancy or no-vacancy status.
+ */
+export default function HomeHeader({
+  building,
+  totalFloors = 5,
+  totalUnits = 12,
+  availableCount = 0,
+  lowestAvailableRent = 0,
+  isHydrating = false,
+}) {
+  const hasVacancy = availableCount > 0;
+
   return (
-    <header className="home-header">
-      <p className="home-header__eyebrow">টু-লেট • ফ্ল্যাট ভাড়া</p>
-      <h1 className="home-header__title">
-        {building.name} <span className="home-header__area">— {building.area}</span>
-      </h1>
-      <p className="home-header__perks">{building.perks.join(' • ')}</p>
-      <ul className="home-header__perks-mobile" aria-label="বিল্ডিংয়ের সুবিধাসমূহ">
-        {building.perks.map((perk) => (
-          <li key={perk}>{perk}</li>
-        ))}
-      </ul>
-
-      <div className="home-header__bar">
-        <p className="home-header__count">
-          {availableCount > 0 ? (
-            <>
-              এখন <strong>{toBanglaDigits(availableCount)}টি</strong> ফ্ল্যাট খালি আছে
-            </>
-          ) : (
-            'এই মুহূর্তে কোনো ফ্ল্যাট খালি নেই'
-          )}
+    <section className="ed-hero ml-reveal">
+      <div className="ed-hero__headline-col">
+        <p className="ed-hero__kicker">
+          ফ্যামিলি আবাসিক অ্যাপার্টমেন্ট · {building.area}
         </p>
-
-        <button
-          type="button"
-          role="switch"
-          aria-checked={onlyAvailable}
-          className={`toggle ${onlyAvailable ? 'toggle--on' : ''}`}
-          onClick={onToggle}
-        >
-          <span className="toggle__track" aria-hidden="true">
-            <span className="toggle__thumb" />
-          </span>
-          শুধু খালি ফ্ল্যাট দেখুন
-        </button>
+        <h1 className="ed-hero__title">{building.name}</h1>
+        <p className="ed-hero__lead">
+          {building.perks.join(' · ')} — শান্ত ও খোলামেলা পারিবারিক আবাসন।
+        </p>
       </div>
 
-      <ul className="legend" aria-label="রঙের অর্থ">
-        <li><span className="legend__swatch legend__swatch--available" /> ভাড়া হবে</li>
-        <li><span className="legend__swatch legend__swatch--occupied" /> ভাড়া হয়ে গেছে</li>
-        <li><span className="legend__swatch legend__swatch--owner" /> বাড়িওয়ালা</li>
-      </ul>
-    </header>
+      {!isHydrating && (
+        <dl className="ed-hero__stats" aria-label="ভবনের সংক্ষিপ্ত পরিসংখ্যান">
+          <div className="ed-stat">
+            <dt>ভবনের কাঠামো</dt>
+            <dd>{toBanglaDigits(totalFloors)} তলা</dd>
+            <span>মোট {toBanglaDigits(totalUnits)}টি ফ্ল্যাট</span>
+          </div>
+
+          <div className="ed-stat">
+            <dt>বর্তমান স্ট্যাটাস</dt>
+            <dd className={hasVacancy ? 'ed-stat__val--open' : 'ed-stat__val--gold'}>
+              {hasVacancy
+                ? `${toBanglaDigits(availableCount)}টি খালি`
+                : 'ফ্ল্যাট খালি নেই'}
+            </dd>
+            <span>
+              {hasVacancy ? 'ফ্যামিলি টু-লেট খোলা' : 'সব ফ্ল্যাট ভাড়া হয়ে গেছে'}
+            </span>
+          </div>
+
+          {hasVacancy && lowestAvailableRent > 0 && (
+            <div className="ed-stat">
+              <dt>মাসিক ভাড়া</dt>
+              <dd>{formatTaka(lowestAvailableRent)}</dd>
+              <span>গ্যাস, পানি ও ময়লা সহ</span>
+            </div>
+          )}
+        </dl>
+      )}
+    </section>
   );
 }
