@@ -1,23 +1,48 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useParams } from 'react-router-dom';
 import { getDefaultSectionsForUnit } from '../../data/mockBuilding.js';
 import { resolveDriveImageUrl } from '../../api/driveApi.js';
 import { useBuilding } from '../../context/BuildingContext.jsx';
 import { isUnitAvailable } from '../../components/floormap/UnitStatusElements.jsx';
+import PublicNavbar from '../../components/common/PublicNavbar.jsx';
+import { FlatDetailsSkeleton } from '../../components/common/PublicSkeletons.jsx';
+import {
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  ArrowUpRightIcon,
+  HomeIcon,
+  BedIcon,
+  SofaIcon,
+  BathIcon,
+  BalconySunIcon,
+  FlameIcon,
+  BoltIcon,
+  DropletIcon,
+  ShieldCheckIcon,
+  VideoIcon,
+  PlayIcon,
+  PhotoIcon,
+  ExpandIcon,
+  CloseIcon,
+  LockIcon,
+  CheckCircleIcon,
+  PhoneIcon,
+  WhatsAppIcon,
+  CopyIcon,
+  CheckIcon,
+} from '../../components/common/Icons.jsx';
 import { formatTaka, monthBn, toBanglaDigits, formatPhoneBn } from '../../lib/bangla.js';
 import '../../components/flatdetails/flatdetails.css';
 
-/** Resolve a media item's thumbnail URL through our authenticated Drive image proxy. */
 function getMediaThumbUrl(item) {
   return resolveDriveImageUrl(item);
 }
 
-/** Resolve a media item's full-size URL for the fullscreen Lightbox via Drive image proxy. */
 function getMediaFullUrl(item) {
   return resolveDriveImageUrl(item);
 }
 
-/** Resolve native HTML5 stream URL for a Drive video or local/sample video URL. */
 function getVideoStreamUrl(driveFileId, fallbackUrl = '') {
   if (driveFileId) {
     return `/api/drive/stream/${encodeURIComponent(driveFileId)}`;
@@ -25,12 +50,15 @@ function getVideoStreamUrl(driveFileId, fallbackUrl = '') {
   return fallbackUrl || '';
 }
 
-/**
- * Native HTML5 video player (streams via /api/drive/stream/:fileId with HTTP Range).
- * If the stream fails for ANY reason, it automatically falls back to the Google Drive
- * preview player so the video always plays — never a broken "0:00" bar.
- */
-function DriveVideoPlayer({ driveFileId, fallbackUrl, videoRef, autoPlay = false, title, onPlay }) {
+function DriveVideoPlayer({
+  driveFileId,
+  fallbackUrl,
+  videoRef,
+  autoPlay = false,
+  title,
+  onPlay,
+  onLoadedMetadata,
+}) {
   const [streamFailed, setStreamFailed] = useState(false);
 
   useEffect(() => {
@@ -61,6 +89,7 @@ function DriveVideoPlayer({ driveFileId, fallbackUrl, videoRef, autoPlay = false
       autoPlay={autoPlay}
       preload="metadata"
       onPlay={onPlay}
+      onLoadedMetadata={onLoadedMetadata}
       onError={() => {
         if (driveFileId) setStreamFailed(true);
       }}
@@ -68,38 +97,16 @@ function DriveVideoPlayer({ driveFileId, fallbackUrl, videoRef, autoPlay = false
   );
 }
 
-/** Subtle L-shaped Kantajew/Alpana corner motif for Puthichitro cards. */
-function CardAlpanaCorner({ pos }) {
-  return (
-    <span className={`fd-alpana fd-alpana--${pos}`} aria-hidden="true">
-      <svg viewBox="0 0 40 40" fill="none">
-        <g stroke="#C85A32" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M 2,36 L 2,2 L 36,2" strokeWidth="1.5" />
-          <path d="M 6,32 L 6,6 L 32,6" strokeWidth="0.85" strokeDasharray="2 2" />
-          <path
-            d="M 6,6 C 13,6 18,10 19,17 C 12,16 8,12 6,6 Z"
-            fill="#C85A32"
-            fillOpacity="0.14"
-            strokeWidth="1.1"
-          />
-          <circle cx="20" cy="20" r="1.2" fill="#C85A32" stroke="none" />
-        </g>
-      </svg>
-    </span>
-  );
-}
-
 /**
- * Page 3 — Clean, Zero-Redundancy Flat Media & Full Details Page (/flat/:unitId)
- * Dynamically renders the Main Walkthrough Video (if present) and the exact
- * Admin-organized Room-by-Room Photo & Video sections from the shared store.
+ * Page 3 — Cinematic Twilight & Golden-Hour Property Page (/flat/:unitId)
+ * Streamlined without the redundant mini floor map; compact typography,
+ * scroll-choreographed room cards, and portal-anchored mobile bar & lightbox.
  */
 export default function FlatDetailsPage() {
-  const { building, floors } = useBuilding();
+  const { building, floors, isPublicHydrating } = useBuilding();
   const { flatId } = useParams();
   const normalizedId = String(flatId || '').toUpperCase();
 
-  // Locate unit and its parent floor in central building data
   let matchedFloor = null;
   let matchedUnit = null;
   for (const floor of floors) {
@@ -120,41 +127,66 @@ export default function FlatDetailsPage() {
   const floorNumber = matchedFloor?.floorNumber || fallbackFloorNumber;
   const floorNameBn = matchedFloor?.nameBn || `${toBanglaDigits(floorNumber)}ম তলা`;
 
-  // All currently available units across the building
-  const availableUnits = floors.flatMap((f) =>
-    f.units
-      .filter((u) => isUnitAvailable(u))
-      .map((u) => ({ ...u, floorNumber: f.floorNumber, floorNameBn: f.nameBn }))
-  );
-
-  // Room filter tab state, Seamless Expanded Walkthrough Video & Fullscreen Lightbox state
   const [activeTabId, setActiveTabId] = useState('all');
   const [lightboxIndex, setLightboxIndex] = useState(null);
   const [mainVideoExpanded, setMainVideoExpanded] = useState(false);
+  const [videoStarted, setVideoStarted] = useState(false);
+  const [isPortraitVideo, setIsPortraitVideo] = useState(false);
+  const [copiedPhone, setCopiedPhone] = useState('');
+  const [sharedCopied, setSharedCopied] = useState(false);
+
   const mainVideoRef = useRef(null);
+  const videoSectionRef = useRef(null);
+  const gallerySectionRef = useRef(null);
   const touchStartXRef = useRef(null);
 
-  // Reset filter & modals when switching units
   useEffect(() => {
     setActiveTabId('all');
     setLightboxIndex(null);
     setMainVideoExpanded(false);
+    setVideoStarted(false);
+    setIsPortraitVideo(false);
   }, [normalizedId]);
 
+  useEffect(() => {
+    if (lightboxIndex !== null || mainVideoExpanded) {
+      const prevOverflow = document.body.style.overflow;
+      document.body.style.overflow = 'hidden';
+      return () => {
+        document.body.style.overflow = prevOverflow;
+      };
+    }
+    return undefined;
+  }, [lightboxIndex, mainVideoExpanded]);
+
   const sections = getDefaultSectionsForUnit(matchedUnit);
+
+  const allMediaList = sections.flatMap((sec, secIdx) =>
+    (sec.items || []).map((item) => ({
+      ...item,
+      sectionId: sec.id,
+      sectionTitleBn: `${toBanglaDigits(secIdx + 1)}. ${sec.titleBn}`,
+    }))
+  );
+
+  const allPhotoItems = allMediaList.filter((m) => m.type !== 'video');
 
   const filteredSections =
     activeTabId === 'all'
       ? sections
       : sections.filter((sec) => sec.id === activeTabId);
 
-  // Flattened list of all visible IMAGE and VIDEO items for Lightbox Next/Prev navigation
-  const flatMediaList = filteredSections.flatMap((sec, secIdx) =>
-    (sec.items || []).map((item) => ({
-      ...item,
-      sectionTitleBn: `${toBanglaDigits(secIdx + 1)}. ${sec.titleBn}`,
-    }))
-  );
+  const flatMediaList =
+    activeTabId === 'all'
+      ? allMediaList
+      : filteredSections.flatMap((sec) => {
+          const origIdx = sections.findIndex((s) => s.id === sec.id);
+          return (sec.items || []).map((item) => ({
+            ...item,
+            sectionId: sec.id,
+            sectionTitleBn: `${toBanglaDigits(origIdx + 1)}. ${sec.titleBn}`,
+          }));
+        });
 
   const openRoomLightbox = useCallback((idx) => {
     if (mainVideoRef.current && !mainVideoRef.current.paused) {
@@ -163,6 +195,21 @@ export default function FlatDetailsPage() {
     setMainVideoExpanded(false);
     setLightboxIndex(idx);
   }, []);
+
+  const openHeroPhotoInLightbox = useCallback(
+    (itemId) => {
+      if (mainVideoRef.current && !mainVideoRef.current.paused) {
+        mainVideoRef.current.pause();
+      }
+      setMainVideoExpanded(false);
+      if (activeTabId !== 'all') {
+        setActiveTabId('all');
+      }
+      const idx = allMediaList.findIndex((m) => m.id === itemId);
+      setLightboxIndex(idx >= 0 ? idx : 0);
+    },
+    [activeTabId, allMediaList]
+  );
 
   const closeLightbox = useCallback(() => {
     setLightboxIndex(null);
@@ -179,6 +226,7 @@ export default function FlatDetailsPage() {
     },
     [flatMediaList.length]
   );
+
   const showNext = useCallback(
     (e) => {
       if (e) e.stopPropagation();
@@ -191,7 +239,6 @@ export default function FlatDetailsPage() {
     [flatMediaList.length]
   );
 
-  // Keyboard navigation for Fullscreen Lightbox & Expanded Walkthrough Video
   useEffect(() => {
     if (lightboxIndex === null && !mainVideoExpanded) return undefined;
     const handleKeyDown = (e) => {
@@ -209,6 +256,21 @@ export default function FlatDetailsPage() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [lightboxIndex, mainVideoExpanded, closeLightbox, showPrev, showNext]);
 
+  if (isPublicHydrating) {
+    return (
+      <FlatDetailsSkeleton
+        unitId={normalizedId}
+        floorNumber={fallbackFloorNumber}
+      />
+    );
+  }
+
+  const availableUnits = floors.flatMap((f) =>
+    f.units
+      .filter((u) => isUnitAvailable(u))
+      .map((u) => ({ ...u, floorNumber: f.floorNumber, floorNameBn: f.nameBn }))
+  );
+
   const handleLightboxTouchStart = (e) => {
     if (e.touches && e.touches.length === 1) {
       touchStartXRef.current = e.touches[0].clientX;
@@ -224,75 +286,113 @@ export default function FlatDetailsPage() {
     else showPrev();
   };
 
+  const handleCopyPhone = async (raw) => {
+    if (!raw) return;
+    try {
+      await navigator.clipboard.writeText(raw);
+      setCopiedPhone(raw);
+      setTimeout(() => setCopiedPhone(''), 2000);
+    } catch {
+      // Ignore
+    }
+  };
+
+  const handleShareFlat = async () => {
+    const shareUrl = typeof window !== 'undefined' ? window.location.href : '';
+    const shareTitle = `মনি লজ — ইউনিট ${normalizedId} (${floorNameBn}) ফ্যামিলি ফ্ল্যাট ভাড়া`;
+    if (typeof navigator !== 'undefined' && navigator.share) {
+      try {
+        await navigator.share({ title: shareTitle, url: shareUrl });
+        return;
+      } catch {
+        // Fall back to clipboard
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setSharedCopied(true);
+      setTimeout(() => setSharedCopied(false), 2200);
+    } catch {
+      // Ignore
+    }
+  };
+
+  const handleStartMainVideo = () => {
+    setVideoStarted(true);
+    if (mainVideoRef.current) {
+      mainVideoRef.current.play().catch(() => {});
+    }
+  };
+
+  const handleJumpToVideo = () => {
+    if (videoSectionRef.current) {
+      videoSectionRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+    setTimeout(() => {
+      handleStartMainVideo();
+    }, 260);
+  };
+
   // =========================================================================
   // 1. PRIVACY GUARD: Block internal media if unit is Occupied or Owner's flat
   // =========================================================================
   if (!matchedUnit || !isUnitAvailable(matchedUnit)) {
     const isOwner = matchedUnit?.status === 'owner';
     return (
-      <div className="fd-page">
-        <nav className="fd-topbar" aria-label="পৃষ্ঠা নেভিগেশন">
-          <div className="fd-topbar__left">
-            <Link
-              to={`/floor/${floorNumber}?unit=${encodeURIComponent(normalizedId || 'B2')}`}
-              className="fd-nav-btn"
-            >
-              ⬅️ ফ্লোর ম্যাপে ফিরে যান
-            </Link>
-            <Link to="/" className="fd-nav-btn fd-nav-btn--secondary">
-              🏠 হোম পেজ
-            </Link>
-          </div>
-        </nav>
+      <div className="fd-shell ml-page-enter">
+        <PublicNavbar activeFloorNumber={floorNumber} />
 
-        <section className="fd-puthi-card fd-privacy-card" role="alert">
-          <div className="fd-puthi-card__inner-rule" aria-hidden="true" />
-          <CardAlpanaCorner pos="tl" />
-          <CardAlpanaCorner pos="tr" />
-          <CardAlpanaCorner pos="bl" />
-          <CardAlpanaCorner pos="br" />
+        <div className="fd-page">
+          <section className="fd-surface fd-privacy-card ml-reveal" role="alert">
+            <span className="fd-privacy-card__badge">
+              {isOwner ? <HomeIcon size={14} /> : <LockIcon size={13} />}
+              <span>
+                {isOwner ? 'বাড়িওয়ালার নিজস্ব ইউনিট' : `ইউনিট ${normalizedId || ''} · ভাড়া হয়ে গেছে`}
+              </span>
+            </span>
 
-          <span className="fd-privacy-card__badge">
-            {isOwner ? '🏠 বাড়িওয়ালার নিজস্ব ইউনিট' : `🔒 ইউনিট ${normalizedId || ''} — ভাড়া হয়ে গেছে`}
-          </span>
+            <h1 className="fd-privacy-card__title">
+              এই ইউনিটটি বর্তমানে ভাড়া হয়ে গেছে — ছবি ও ভিডিও শুধুমাত্র খালি ফ্ল্যাটের জন্য উন্মুক্ত
+            </h1>
 
-          <h1 className="fd-privacy-card__title">
-            🔒 এই ইউনিটটি বর্তমানে ভাড়া হয়ে গেছে — ছবি ও ভিডিও শুধুমাত্র খালি ফ্ল্যাটের জন্য উন্মুক্ত
-          </h1>
-
-          <div className="fd-privacy-card__actions">
-            <Link
-              to={`/floor/${floorNumber}?unit=${encodeURIComponent(normalizedId || 'B2')}`}
-              className="fd-btn fd-btn--terracotta"
-            >
-              ⬅️ {floorNameBn}র ফ্লোর ম্যাপে ফিরে যান
-            </Link>
-            <Link to="/" className="fd-btn fd-btn--outline">
-              🏠 হোম পেজে ফিরে যান
-            </Link>
-          </div>
-
-          {availableUnits.length > 0 && (
-            <div className="fd-privacy-card__open-list">
-              <p className="fd-privacy-card__open-label">
-                🟢 বর্তমানে খালি থাকা ফ্ল্যাট:
-              </p>
-              <div className="fd-privacy-card__open-pills">
-                {availableUnits.map((u) => (
-                  <Link key={u.id} to={`/flat/${u.id}`} className="fd-open-unit-pill">
-                    🟢 ইউনিট {u.id} ({u.floorNameBn}) ➔
-                  </Link>
-                ))}
-              </div>
+            <div className="fd-privacy-card__actions">
+              <Link
+                to={`/floor/${floorNumber}?unit=${encodeURIComponent(normalizedId || 'B2')}`}
+                className="fd-btn fd-btn--gold"
+              >
+                <ArrowLeftIcon size={14} />
+                <span>{floorNameBn}র ফ্লোর প্ল্যানে ফিরুন</span>
+              </Link>
             </div>
-          )}
-        </section>
+
+            {availableUnits.length > 0 ? (
+              <div className="fd-privacy-card__open-list">
+                <p className="fd-privacy-card__open-label">বর্তমানে খালি থাকা ফ্ল্যাট:</p>
+                <div className="fd-privacy-card__open-pills">
+                  {availableUnits.map((u) => (
+                    <Link key={u.id} to={`/flat/${u.id}`} className="fd-open-unit-pill">
+                      <span className="fd-open-unit-pill__dot" aria-hidden="true" />
+                      <span>ইউনিট {u.id} ({u.floorNameBn})</span>
+                      <ArrowRightIcon size={13} />
+                    </Link>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div className="fd-privacy-card__open-list">
+                <p className="fd-privacy-card__open-label">
+                  বর্তমানে ভবনের কোনো ফ্ল্যাট খালি নেই — যেকোনো তথ্যের জন্য হোমপেজের যোগাযোগ অংশে দেখুন।
+                </p>
+              </div>
+            )}
+          </section>
+        </div>
       </div>
     );
   }
 
   // =========================================================================
-  // 2. CONCISE, ZERO-REDUNDANCY UNIT DATA
+  // 2. UNIT SPECS & MEDIA DATA
   // =========================================================================
   const isCompactUnit = matchedUnit.id.endsWith('2') && matchedFloor.units.length === 3;
   const bedroomsCount = matchedUnit.bedrooms || (isCompactUnit ? 2 : 3);
@@ -309,464 +409,674 @@ export default function FlatDetailsPage() {
     ? rawFromText
     : `${rawFromText} থেকে`;
 
-  const hasMainVideo = Boolean(
-    matchedUnit.driveVideoId || matchedUnit.mainVideoUrl
-  );
+  const hasMainVideo = Boolean(matchedUnit.driveVideoId || matchedUnit.mainVideoUrl);
+  const heroCoverUrl = allPhotoItems.length > 0 ? getMediaThumbUrl(allPhotoItems[0]) : '';
+  const bentoPhotos = allPhotoItems.slice(0, 5);
 
   const whatsappMessage = `আসসালামু আলাইকুম, আমি ওয়েবসাইটে আপনাদের ইউনিট ${matchedUnit.id}-এর বিস্তারিত ও ভিডিও দেখে যোগাযোগ করছি। বাসাটি সরাসরি দেখতে চাই।`;
-  const whatsappUrl = `https://wa.me/${building.contact.whatsapp}?text=${encodeURIComponent(
+  const whatsappUrl = `https://wa.me/${building.contact.whatsapp || '8801815023898'}?text=${encodeURIComponent(
     whatsappMessage
   )}`;
 
-  // Concise, non-repeating summary pills
-  const summaryPills = [
-    { icon: '🛏️', text: `${toBanglaDigits(bedroomsCount)} বেডরুম` },
+  const summarySpecs = [
+    { Icon: BedIcon, text: `${toBanglaDigits(bedroomsCount)} বেডরুম` },
     {
-      icon: '🛋️',
+      Icon: SofaIcon,
       text: matchedUnit.hasSeparateDrawingDining
-        ? 'আলাদা ড্রয়িং ও ডাইনিং (দেয়ালে টাইলস)'
-        : 'ড্রয়িং-ডাইনিং (দেয়ালে টাইলস)',
+        ? 'আলাদা ড্রয়িং ও ডাইনিং'
+        : 'ড্রয়িং-ডাইনিং',
     },
-    { icon: '🚿', text: `${toBanglaDigits(washroomsCount)} বাথরুম (১টি হাই-কমোড)` },
-    { icon: '☀️', text: `${toBanglaDigits(balconiesCount)} বারান্দা` },
-    { icon: '🔥', text: 'লাইনের গ্যাস' },
-    { icon: '⚡', text: 'প্রিপেইড মিটার' },
-    { icon: '💧', text: '২৪ ঘণ্টা পানি' },
-    { icon: '📹', text: 'সিসিটিভি' },
+    { Icon: BathIcon, text: `${toBanglaDigits(washroomsCount)} বাথরুম (হাই-কমোড)` },
+    { Icon: BalconySunIcon, text: `${toBanglaDigits(balconiesCount)} বারান্দা` },
+    { Icon: FlameIcon, text: 'লাইনের গ্যাস' },
+    { Icon: BoltIcon, text: 'প্রিপেইড মিটার' },
+    { Icon: DropletIcon, text: '২৪ ঘণ্টা পানি' },
+    { Icon: ShieldCheckIcon, text: 'সিসিটিভি নিরাপত্তা' },
   ];
 
   const activeLightboxItem = lightboxIndex !== null ? flatMediaList[lightboxIndex] : null;
+  const primaryPhone = building.contact.phone || '01815023898';
+  const secondaryPhone = building.contact.phoneSecondary || '';
 
   return (
-    <div className="fd-page">
-      {/* =====================================================================
-          TOP NAVIGATION BAR
-         ===================================================================== */}
-      <nav className="fd-topbar" aria-label="পৃষ্ঠা নেভিগেশন">
-        <div className="fd-topbar__left">
-          <Link
-            to={`/floor/${floorNumber}?unit=${encodeURIComponent(matchedUnit.id)}`}
-            className="fd-nav-btn"
-          >
-            ⬅️ ফ্লোর ম্যাপে ফিরে যান
-          </Link>
-          <Link to="/" className="fd-nav-btn fd-nav-btn--secondary">
-            🏠 হোম পেজ
-          </Link>
-        </div>
+    <div className="fd-shell ml-page-enter">
+      <PublicNavbar
+        activeFloorNumber={floorNumber}
+        onShare={handleShareFlat}
+        shareCopied={sharedCopied}
+      />
 
-        {availableUnits.length > 1 && (
-          <div className="fd-topbar__right" aria-label="অন্যান্য খালি ইউনিট">
-            {availableUnits.map((u) => (
-              <Link
-                key={u.id}
-                to={`/flat/${u.id}`}
-                className={`fd-unit-chip ${
-                  u.id === matchedUnit.id ? 'fd-unit-chip--active' : ''
-                }`}
-              >
-                ইউনিট {u.id} ({u.floorNameBn})
-              </Link>
-            ))}
-          </div>
-        )}
-      </nav>
-
-      {/* =====================================================================
-          CLEAN TOP HEADER & SINGLE-ROW SUMMARY PILLS
-         ===================================================================== */}
-      <header className="fd-header">
-        <h1 className="fd-header__title">
-          ইউনিট {matchedUnit.id} ({floorNameBn}) — ফ্যামিলি ফ্ল্যাট
-        </h1>
-
-        <ul className="fd-ribbon" aria-label="এক নজরে ফ্ল্যাটের মূল সুবিধাসমূহ">
-          {summaryPills.map((item) => (
-            <li key={item.text} className="fd-ribbon__pill">
-              <span className="fd-ribbon__icon" aria-hidden="true">
-                {item.icon}
+      <div className="fd-page">
+        {/* COMPACT CINEMATIC MASTHEAD & SPEC STRIP */}
+        <header className="fd-header ml-reveal">
+          <div className="fd-header__top-row">
+            <div className="fd-header__meta">
+              <span className="fd-live-pill">
+                <span className="fd-live-pill__dot" aria-hidden="true" />
+                <span>ভাড়া হবে · {availableFromLabel}</span>
               </span>
-              <span>{item.text}</span>
-            </li>
-          ))}
-        </ul>
-      </header>
 
-      {/* =====================================================================
-          TWO-COLUMN MAIN LAYOUT (Desktop: 65% Left / 35% Right Sticky)
-         ===================================================================== */}
-      <main className="fd-grid">
-        {/* ----------------- LEFT COLUMN (65%): Video + Room Gallery ----------------- */}
-        <div className="fd-col-left">
-          {/* 1. Clean Walkthrough Video Card (Gracefully hidden if no main video is set) */}
-          {hasMainVideo && (
-            <section className="fd-puthi-card fd-video-card" aria-label="পুরো ফ্ল্যাটের ভিডিও">
-              <div className="fd-puthi-card__inner-rule" aria-hidden="true" />
-              <CardAlpanaCorner pos="tl" />
-              <CardAlpanaCorner pos="tr" />
-              <CardAlpanaCorner pos="bl" />
-              <CardAlpanaCorner pos="br" />
+              <Link
+                to={`/floor/${floorNumber}?unit=${encodeURIComponent(matchedUnit.id)}`}
+                className="fd-floor-crumb"
+              >
+                <span>{floorNameBn} প্ল্যান</span>
+                <ArrowUpRightIcon size={12} />
+              </Link>
+            </div>
 
-              <div className="fd-video-card__head">
-                <h2 className="fd-card-title">🎥 পুরো ফ্ল্যাটের ভিডিও</h2>
+            {availableUnits.length > 1 && (
+              <div className="fd-unit-switcher" aria-label="অন্যান্য খালি ইউনিট">
+                {availableUnits.map((u) => (
+                  <Link
+                    key={u.id}
+                    to={`/flat/${u.id}`}
+                    className={`fd-unit-chip ${
+                      u.id === matchedUnit.id ? 'fd-unit-chip--active' : ''
+                    }`}
+                  >
+                    ইউনিট {u.id}
+                  </Link>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="fd-header__title-block">
+            <h1 className="fd-header__title">
+              ইউনিট {matchedUnit.id} — ফ্যামিলি অ্যাপার্টমেন্ট
+            </h1>
+            {matchedUnit.facingBn && (
+              <p className="fd-header__facing">{matchedUnit.facingBn}</p>
+            )}
+          </div>
+
+          <ul className="fd-spec-strip" aria-label="এক নজরে ফ্ল্যাটের মূল সুবিধাসমূহ">
+            {summarySpecs.map(({ Icon, text }) => (
+              <li key={text} className="fd-spec-strip__item">
+                <Icon size={13} className="fd-spec-strip__icon" />
+                <span>{text}</span>
+              </li>
+            ))}
+          </ul>
+        </header>
+
+        {/* HERO BENTO PHOTO MOSAIC */}
+        {bentoPhotos.length >= 2 && (
+          <section className="fd-bento ml-reveal ml-reveal--d1" aria-label="ফ্ল্যাটের নির্বাচিত ছবিসমূহ">
+            <div className={`fd-bento__grid fd-bento__grid--n${Math.min(bentoPhotos.length, 5)}`}>
+              {bentoPhotos.map((photo, idx) => (
+                <button
+                  key={photo.id}
+                  type="button"
+                  className={`fd-bento__tile ${idx === 0 ? 'fd-bento__tile--lead' : ''}`}
+                  onClick={() => openHeroPhotoInLightbox(photo.id)}
+                  aria-label={`${photo.sectionTitleBn} — বড় পর্দায় দেখুন`}
+                >
+                  <img
+                    src={getMediaThumbUrl(photo)}
+                    alt={photo.labelBn || photo.sectionTitleBn}
+                    loading={idx < 2 ? 'eager' : 'lazy'}
+                  />
+                  <span className="fd-bento__room-tag">
+                    {photo.sectionTitleBn.replace(/^[০-৯0-9]+\.\s*/, '').replace(/\s*\(.*\)/, '')}
+                  </span>
+                </button>
+              ))}
+            </div>
+
+            <div className="fd-bento__overlay-actions">
+              {hasMainVideo && (
                 <button
                   type="button"
-                  className="fd-video-expand-btn"
-                  onClick={() => {
-                    setLightboxIndex(null);
-                    setMainVideoExpanded(true);
-                  }}
+                  className="fd-bento__action fd-bento__action--video"
+                  onClick={handleJumpToVideo}
                 >
-                  🔍 বড় পর্দায় দেখুন
+                  <PlayIcon size={12} />
+                  <span>ভিডিও ট্যুর</span>
                 </button>
-              </div>
-
-              {/* Single persistent native <video> element — expands in-place with zero restart/double playback */}
-              <div
-                className={`fd-video-stage ${mainVideoExpanded ? 'fd-video-stage--expanded' : ''}`}
-                onClick={mainVideoExpanded ? () => setMainVideoExpanded(false) : undefined}
+              )}
+              <button
+                type="button"
+                className="fd-bento__action fd-bento__action--all"
+                onClick={() => openHeroPhotoInLightbox(bentoPhotos[0].id)}
               >
-                {mainVideoExpanded && (
+                <PhotoIcon size={13} />
+                <span>সব ছবি ({toBanglaDigits(allPhotoItems.length)})</span>
+              </button>
+            </div>
+          </section>
+        )}
+
+        {/* TWO-COLUMN MAIN LAYOUT */}
+        <main className="fd-grid">
+          {/* LEFT COLUMN: Walkthrough Cinema + Clean Room Filter Pills & Gallery (No Mini Floor Map!) */}
+          <div className="fd-col-left">
+            {hasMainVideo && (
+              <section
+                ref={videoSectionRef}
+                className="fd-surface fd-video-card"
+                aria-label="পুরো ফ্ল্যাটের ভিডিও"
+              >
+                <div className="fd-video-card__head">
+                  <div className="fd-video-card__title-group">
+                    <span className="fd-section-icon" aria-hidden="true">
+                      <VideoIcon size={16} />
+                    </span>
+                    <div>
+                      <h2 className="fd-card-title">পুরো ফ্ল্যাটের ভিডিও ট্যুর</h2>
+                      <p className="fd-card-subtitle">ঘরে বসেই পুরো ইউনিটের রুম ও বারান্দা দেখুন</p>
+                    </div>
+                  </div>
                   <button
                     type="button"
-                    className="fd-video-stage__close"
-                    onClick={() => setMainVideoExpanded(false)}
+                    className="fd-video-expand-btn"
+                    onClick={() => {
+                      setLightboxIndex(null);
+                      setMainVideoExpanded(true);
+                      setVideoStarted(true);
+                    }}
                   >
-                    ✕ ছোট পর্দায় ফিরুন
+                    <ExpandIcon size={12} />
+                    <span>বড় পর্দায়</span>
                   </button>
-                )}
+                </div>
 
                 <div
-                  className="fd-video-frame"
-                  onClick={mainVideoExpanded ? (e) => e.stopPropagation() : undefined}
+                  className={`fd-video-stage ${mainVideoExpanded ? 'fd-video-stage--expanded' : ''}`}
+                  onClick={mainVideoExpanded ? () => setMainVideoExpanded(false) : undefined}
                 >
-                  <DriveVideoPlayer
-                    videoRef={mainVideoRef}
-                    driveFileId={matchedUnit.driveVideoId}
-                    fallbackUrl={matchedUnit.mainVideoUrl}
-                    title={`ইউনিট ${matchedUnit.id} পুরো ফ্ল্যাটের ভিডিও`}
-                    onPlay={() => {
-                      if (lightboxIndex !== null) setLightboxIndex(null);
-                    }}
-                  />
-                </div>
-              </div>
-            </section>
-          )}
-
-          {/* 2. Clean Room-by-Room Photo & Video Gallery */}
-          <section className="fd-gallery-section" aria-label="রুম অনুযায়ী ছবি ও ভিডিও">
-            {sections.length > 0 ? (
-              <>
-                {/* Dynamic Quick Filter Tabs */}
-                <div className="fd-filter-tabs" role="tablist" aria-label="রুম ফিল্টার">
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={activeTabId === 'all'}
-                    className={`fd-filter-tab ${
-                      activeTabId === 'all' ? 'fd-filter-tab--active' : ''
-                    }`}
-                    onClick={() => setActiveTabId('all')}
-                  >
-                    সব রুম
-                  </button>
-                  {sections.map((sec) => (
+                  {mainVideoExpanded && (
                     <button
-                      key={sec.id}
                       type="button"
-                      role="tab"
-                      aria-selected={activeTabId === sec.id}
-                      className={`fd-filter-tab ${
-                        activeTabId === sec.id ? 'fd-filter-tab--active' : ''
-                      }`}
-                      onClick={() => setActiveTabId(sec.id)}
+                      className="fd-video-stage__close"
+                      onClick={() => setMainVideoExpanded(false)}
                     >
-                      {sec.titleBn.replace(/\s*\(.*\)/, '')}
+                      <CloseIcon size={15} />
+                      <span>ছোট পর্দায় ফিরুন</span>
                     </button>
-                  ))}
+                  )}
+
+                  <div
+                    className={`fd-video-frame ${
+                      isPortraitVideo ? 'fd-video-frame--portrait' : ''
+                    }`}
+                    onClick={mainVideoExpanded ? (e) => e.stopPropagation() : undefined}
+                  >
+                    {heroCoverUrl && (
+                      <div
+                        className="fd-video-frame__ambient"
+                        style={{ backgroundImage: `url("${heroCoverUrl}")` }}
+                        aria-hidden="true"
+                      />
+                    )}
+
+                    {!videoStarted && !mainVideoExpanded && heroCoverUrl && (
+                      <button
+                        type="button"
+                        className="fd-video-poster-overlay"
+                        onClick={handleStartMainVideo}
+                        aria-label={`ইউনিট ${matchedUnit.id} পুরো ফ্ল্যাটের ভিডিও চালু করুন`}
+                      >
+                        <img src={heroCoverUrl} alt="" aria-hidden="true" />
+                        <span className="fd-video-poster-overlay__scrim" aria-hidden="true" />
+                        <span className="fd-video-poster-overlay__center">
+                          <span className="fd-video-poster-overlay__play">
+                            <PlayIcon size={22} />
+                          </span>
+                          <span className="fd-video-poster-overlay__label">
+                            ভিডিও ট্যুর চালু করুন
+                          </span>
+                        </span>
+                      </button>
+                    )}
+
+                    <DriveVideoPlayer
+                      videoRef={mainVideoRef}
+                      driveFileId={matchedUnit.driveVideoId}
+                      fallbackUrl={matchedUnit.mainVideoUrl}
+                      title={`ইউনিট ${matchedUnit.id} পুরো ফ্ল্যাটের ভিডিও`}
+                      onPlay={() => {
+                        setVideoStarted(true);
+                        if (lightboxIndex !== null) setLightboxIndex(null);
+                      }}
+                      onLoadedMetadata={(e) => {
+                        const v = e.currentTarget;
+                        if (v.videoWidth && v.videoHeight) {
+                          setIsPortraitVideo(v.videoHeight > v.videoWidth);
+                        }
+                      }}
+                    />
+                  </div>
                 </div>
+              </section>
+            )}
 
-                {/* Clean Room Section Cards */}
-                <div className="fd-room-sections">
-                  {filteredSections.map((section) => {
-                    const originalIndex = sections.findIndex((s) => s.id === section.id);
-                    const numberedTitle = /^\d|^[\u09E6-\u09EF]/.test(section.titleBn)
-                      ? section.titleBn
-                      : `${toBanglaDigits(originalIndex + 1)}. ${section.titleBn}`;
+            {/* Streamlined Room Filter Bar + Scroll-Choreographed Room Gallery */}
+            <section
+              ref={gallerySectionRef}
+              className="fd-gallery-section"
+              aria-label="রুম অনুযায়ী ছবি ও ভিডিও"
+            >
+              {sections.length > 0 ? (
+                <>
+                  <div className="fd-filter-bar" data-reveal="up">
+                    <span className="fd-filter-bar__heading">রুম অনুযায়ী গ্যালারি</span>
+                    <div className="fd-filter-tabs" role="tablist" aria-label="রুম ফিল্টার">
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={activeTabId === 'all'}
+                        className={`fd-filter-tab ${
+                          activeTabId === 'all' ? 'fd-filter-tab--active' : ''
+                        }`}
+                        onClick={() => setActiveTabId('all')}
+                      >
+                        <span>সব রুম</span>
+                        <span className="fd-filter-tab__count">
+                          {toBanglaDigits(allMediaList.length)}
+                        </span>
+                      </button>
+                      {sections.map((sec) => {
+                        const count = (sec.items || []).length;
+                        return (
+                          <button
+                            key={sec.id}
+                            type="button"
+                            role="tab"
+                            aria-selected={activeTabId === sec.id}
+                            className={`fd-filter-tab ${
+                              activeTabId === sec.id ? 'fd-filter-tab--active' : ''
+                            }`}
+                            onClick={() => setActiveTabId(sec.id)}
+                          >
+                            <span>{sec.titleBn.replace(/\s*\(.*\)/, '')}</span>
+                            <span className="fd-filter-tab__count">
+                              {toBanglaDigits(count)}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
 
-                    return (
-                      <article key={section.id} className="fd-puthi-card fd-room-card">
-                        <div className="fd-puthi-card__inner-rule" aria-hidden="true" />
-                        <h3 className="fd-room-card__title">{numberedTitle}</h3>
+                  <div className="fd-room-sections" key={activeTabId}>
+                    {(() => {
+                      const pairedHalfIds = new Set();
+                      if (activeTabId === 'all' && filteredSections.length > 1) {
+                        let run = [];
+                        const flushRun = () => {
+                          const pairableCount = run.length - (run.length % 2);
+                          for (let i = 0; i < pairableCount; i += 1) {
+                            pairedHalfIds.add(run[i]);
+                          }
+                          run = [];
+                        };
+                        filteredSections.forEach((sec) => {
+                          if ((sec.items || []).length === 1) {
+                            run.push(sec.id);
+                          } else {
+                            flushRun();
+                          }
+                        });
+                        flushRun();
+                      }
 
-                        <div className="fd-media-grid">
-                          {(section.items || []).map((item) => {
-                            const globalMediaIdx = flatMediaList.findIndex(
-                              (m) => m.id === item.id
-                            );
+                      return filteredSections.map((section) => {
+                        const items = section.items || [];
+                        const itemCount = items.length;
+                        const originalIndex = sections.findIndex((s) => s.id === section.id);
+                        const numberedTitle = /^\d|^[\u09E6-\u09EF]/.test(section.titleBn)
+                          ? section.titleBn
+                          : `${toBanglaDigits(originalIndex + 1)}. ${section.titleBn}`;
 
-                            if (item.type === 'video') {
-                              return (
-                                <button
-                                  key={item.id}
-                                  type="button"
-                                  className="fd-media-thumb fd-media-thumb--video"
-                                  onClick={() => openRoomLightbox(globalMediaIdx)}
-                                  aria-label={`${section.titleBn} — ${
-                                    item.labelBn || 'ভিডিও বড় পর্দায় দেখুন'
-                                  }`}
-                                >
-                                  {item.driveFileId ? (
+                        const isPairedHalf = pairedHalfIds.has(section.id);
+                        const isFeaturedSingle = itemCount === 1 && !isPairedHalf;
+                        const parenMatch = section.titleBn.match(/\(([^)]+)\)/);
+                        const orientationNote = parenMatch ? parenMatch[1] : 'প্রাকৃতিক আলো ও খোলামেলা পরিবেশ';
+
+                        const gridModClass = isFeaturedSingle
+                          ? 'fd-media-grid--featured-single'
+                          : itemCount === 1
+                          ? 'fd-media-grid--1'
+                          : itemCount === 2
+                          ? 'fd-media-grid--2'
+                          : 'fd-media-grid--3';
+
+                        return (
+                          <article
+                            key={section.id}
+                            data-reveal="up"
+                            className={`fd-surface fd-room-card ${
+                              isPairedHalf ? 'fd-room-card--half' : 'fd-room-card--full'
+                            }`}
+                          >
+                            <div className="fd-room-card__head">
+                              <h3 className="fd-room-card__title">{numberedTitle}</h3>
+                              <span className="fd-room-card__count">
+                                {toBanglaDigits(itemCount)}টি মিডিয়া
+                              </span>
+                            </div>
+
+                            <div className={`fd-media-grid ${gridModClass}`}>
+                              {items.map((item) => {
+                                const globalMediaIdx = flatMediaList.findIndex(
+                                  (m) => m.id === item.id
+                                );
+
+                                if (item.type === 'video') {
+                                  return (
+                                    <button
+                                      key={item.id}
+                                      type="button"
+                                      className="fd-media-thumb fd-media-thumb--video"
+                                      onClick={() => openRoomLightbox(globalMediaIdx)}
+                                      aria-label={`${section.titleBn} — ${
+                                        item.labelBn || 'ভিডিও বড় পর্দায় দেখুন'
+                                      }`}
+                                    >
+                                      {item.driveFileId ? (
+                                        <img
+                                          src={getMediaThumbUrl(item)}
+                                          alt={item.labelBn || section.titleBn}
+                                          loading="lazy"
+                                          onError={(e) => {
+                                            e.currentTarget.style.display = 'none';
+                                          }}
+                                        />
+                                      ) : (
+                                        item.previewUrl && (
+                                          <video
+                                            src={item.previewUrl}
+                                            muted
+                                            playsInline
+                                            preload="metadata"
+                                            className="fd-media-thumb__video-preview"
+                                          />
+                                        )
+                                      )}
+                                      <span className="fd-media-video-tag">
+                                        <VideoIcon size={11} />
+                                        <span>ভিডিও</span>
+                                      </span>
+                                      <span className="fd-video-play-center" aria-hidden="true">
+                                        <PlayIcon size={12} />
+                                        <span>ভিডিও দেখুন</span>
+                                      </span>
+                                      <span className="fd-media-thumb__zoom" aria-hidden="true">
+                                        <ExpandIcon size={12} />
+                                      </span>
+                                    </button>
+                                  );
+                                }
+
+                                return (
+                                  <button
+                                    key={item.id}
+                                    type="button"
+                                    className="fd-media-thumb"
+                                    onClick={() => openRoomLightbox(globalMediaIdx)}
+                                    aria-label={`${section.titleBn} — ${
+                                      item.labelBn || 'ছবি বড় করে দেখুন'
+                                    }`}
+                                  >
                                     <img
                                       src={getMediaThumbUrl(item)}
                                       alt={item.labelBn || section.titleBn}
                                       loading="lazy"
-                                      onError={(e) => {
-                                        e.currentTarget.style.display = 'none';
-                                      }}
                                     />
-                                  ) : (
-                                    item.previewUrl && (
-                                      <video
-                                        src={item.previewUrl}
-                                        muted
-                                        playsInline
-                                        preload="metadata"
-                                        className="fd-media-thumb__video-preview"
-                                      />
-                                    )
-                                  )}
-                                  <span className="fd-media-video-tag">🎥 ভিডিও</span>
-                                  <span className="fd-video-play-center" aria-hidden="true">
-                                    ▶️ ভিডিও দেখুন
-                                  </span>
-                                  <span className="fd-media-thumb__zoom" aria-hidden="true">
-                                    🔍
-                                  </span>
-                                </button>
-                              );
-                            }
+                                    <span className="fd-media-thumb__zoom" aria-hidden="true">
+                                      <ExpandIcon size={12} />
+                                    </span>
+                                  </button>
+                                );
+                              })}
 
-                            return (
-                              <button
-                                key={item.id}
-                                type="button"
-                                className="fd-media-thumb"
-                                onClick={() => openRoomLightbox(globalMediaIdx)}
-                                aria-label={`${section.titleBn} — ${
-                                  item.labelBn || 'ছবি বড় করে দেখুন'
-                                }`}
-                              >
-                                <img
-                                  src={getMediaThumbUrl(item)}
-                                  alt={item.labelBn || section.titleBn}
-                                  loading="lazy"
-                                />
-                                <span className="fd-media-thumb__zoom" aria-hidden="true">
-                                  🔍
-                                </span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </article>
-                    );
-                  })}
+                              {isFeaturedSingle && items[0] && (
+                                <div className="fd-single-aside">
+                                  <span className="fd-single-aside__tag">
+                                    <BalconySunIcon size={13} />
+                                    <span>{orientationNote}</span>
+                                  </span>
+                                  <p className="fd-single-aside__desc">
+                                    {items[0].labelBn && /[\u0980-\u09FF]/.test(items[0].labelBn)
+                                      ? items[0].labelBn
+                                      : `${section.titleBn.replace(/\s*\(.*\)/, '')} — পরিচ্ছন্ন টাইলস ফ্লোর ও পর্যাপ্ত আলো-বাতাস।`}
+                                  </p>
+                                  <button
+                                    type="button"
+                                    className="fd-single-aside__btn"
+                                    onClick={() => {
+                                      const idx = flatMediaList.findIndex(
+                                        (m) => m.id === items[0].id
+                                      );
+                                      openRoomLightbox(idx >= 0 ? idx : 0);
+                                    }}
+                                  >
+                                    <ExpandIcon size={12} />
+                                    <span>বড় পর্দায় দেখুন</span>
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          </article>
+                        );
+                      });
+                    })()}
+                  </div>
+                </>
+              ) : (
+                <div className="fd-surface fd-room-card fd-room-card--empty">
+                  <PhotoIcon size={24} />
+                  <p>
+                    এই ফ্ল্যাটের রুমের ছবি ও ভিডিও শীঘ্রই যুক্ত করা হবে — সরাসরি দেখতে কল করুন।
+                  </p>
                 </div>
-              </>
-            ) : (
-              <div className="fd-puthi-card fd-room-card" style={{ textAlign: 'center', padding: '28px 18px' }}>
-                <div className="fd-puthi-card__inner-rule" aria-hidden="true" />
-                <p style={{ margin: 0, fontSize: '16px', fontWeight: 600, color: 'var(--text-muted)' }}>
-                  📸 এই ফ্ল্যাটের রুমের ছবি ও ভিডিও শীঘ্রই যুক্ত করা হবে — সরাসরি দেখতে কল করুন।
-                </p>
-              </div>
-            )}
-          </section>
-        </div>
+              )}
+            </section>
+          </div>
 
-        {/* ----------------- RIGHT COLUMN (35% — Sticky Sidebar) ----------------- */}
-        <aside className="fd-col-right" aria-label="ভাড়ার বিস্তারিত ও যোগাযোগ">
-          <div className="fd-puthi-card fd-receipt-card">
-            <div className="fd-puthi-card__inner-rule" aria-hidden="true" />
-            <CardAlpanaCorner pos="tl" />
-            <CardAlpanaCorner pos="tr" />
-            <CardAlpanaCorner pos="bl" />
-            <CardAlpanaCorner pos="br" />
-
-            <h2 className="fd-receipt-card__heading">📋 ভাড়ার বিস্তারিত</h2>
-
-            {/* Clean Rent Box (shown ONLY for available/vacant units with rent) */}
-            {rentFormatted && (
-              <div className="fd-receipt-rent">
-                <p className="fd-receipt-rent__amount">
-                  মাসিক ভাড়া: <strong>{rentFormatted}</strong>
-                </p>
+          {/* RIGHT COLUMN: Compact Frosted-Slate Sticky Summary Card */}
+          <aside className="fd-col-right" data-reveal="up" aria-label="ভাড়ার বিস্তারিত ও যোগাযোগ">
+            <div className="fd-surface fd-receipt-card">
+              <div className="fd-receipt-top">
+                <span className="fd-receipt-kicker">মাসিক ভাড়া · ইউনিট {matchedUnit.id}</span>
+                {rentFormatted && (
+                  <div className="fd-receipt-price">
+                    <strong>{rentFormatted}</strong>
+                    <span>/ মাস</span>
+                  </div>
+                )}
                 {inclusiveBills && (
-                  <div className="fd-inclusive-badge">
-                    ✅ গ্যাস, পানি ও ময়লার বিল ভাড়ার অন্তর্ভুক্ত
+                  <div className="fd-inclusive-pill">
+                    <CheckCircleIcon size={13} />
+                    <span>গ্যাস, পানি ও ময়লার বিল ভাড়ার অন্তর্ভুক্ত</span>
                   </div>
                 )}
               </div>
-            )}
 
-            {/* Single-Item Info Row */}
-            <div className="fd-start-month-row">
-              📅 <strong>ভাড়া শুরু:</strong> {availableFromLabel}
-            </div>
+              <dl className="fd-spec-rows">
+                <div className="fd-spec-row">
+                  <dt>ভাড়া শুরু</dt>
+                  <dd>{availableFromLabel}</dd>
+                </div>
+                <div className="fd-spec-row">
+                  <dt>বিদ্যুৎ বিল</dt>
+                  <dd>আলাদা প্রিপেইড মিটার</dd>
+                </div>
+                <div className="fd-spec-row">
+                  <dt>ভাড়াটিয়া</dt>
+                  <dd>শুধুমাত্র ফ্যামিলি</dd>
+                </div>
+                <div className="fd-spec-row fd-spec-row--address">
+                  <dt>লোকেশন</dt>
+                  <dd>
+                    <span>{building.location.conciseAddressBn}</span>
+                    <a
+                      href={building.location.mapLinkUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="fd-inline-map-link"
+                    >
+                      <span>গুগল ম্যাপ</span>
+                      <ArrowUpRightIcon size={12} />
+                    </a>
+                  </dd>
+                </div>
+              </dl>
 
-            {/* Concise Location Box */}
-            <div className="fd-location-box">
-              <p className="fd-location-box__address">
-                📍 {building.location.conciseAddressBn}
-              </p>
-              <a
-                href={building.location.mapLinkUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="fd-map-link-btn"
-              >
-                📍 গুগল ম্যাপে দেখুন ↗
-              </a>
-            </div>
-
-            {/* Side-by-Side Bangla Call Buttons + Full-Width WhatsApp Button */}
-            <div className="fd-contact-actions">
-              <div className="fd-call-grid">
-                <a
-                  href={`tel:${building.contact.phone || '01817526285'}`}
-                  className="fd-btn fd-btn--call"
-                >
-                  📞 {formatPhoneBn(building.contact.phone || '01817526285')}
-                </a>
-                {building.contact.phoneSecondary && (
-                  <a
-                    href={`tel:${building.contact.phoneSecondary}`}
-                    className="fd-btn fd-btn--call"
-                  >
-                    📞 {formatPhoneBn(building.contact.phoneSecondary)}
-                  </a>
-                )}
+              <div className="fd-phone-lines" aria-label="সরাসরি ফোন নম্বর">
+                {[primaryPhone, secondaryPhone].filter(Boolean).map((phone, idx) => (
+                  <div key={phone} className="fd-phone-line">
+                    <div className="fd-phone-line__left">
+                      {idx === 0 && <span className="fd-phone-line__badge">প্রধান</span>}
+                      <a href={`tel:${phone}`} className="fd-phone-line__num">
+                        {formatPhoneBn(phone)}
+                      </a>
+                    </div>
+                    <button
+                      type="button"
+                      className={`fd-copy-pill ${copiedPhone === phone ? 'fd-copy-pill--done' : ''}`}
+                      onClick={() => handleCopyPhone(phone)}
+                    >
+                      {copiedPhone === phone ? <CheckIcon size={11} /> : <CopyIcon size={11} />}
+                      <span>{copiedPhone === phone ? 'কপি হয়েছে' : 'কপি'}</span>
+                    </button>
+                  </div>
+                ))}
               </div>
 
+              <div className="fd-contact-actions">
+                <a href={`tel:${primaryPhone}`} className="fd-btn fd-btn--gold">
+                  <PhoneIcon size={14} />
+                  <span>সরাসরি কল করুন</span>
+                </a>
+
+                <a
+                  href={whatsappUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="fd-btn fd-btn--whatsapp"
+                >
+                  <WhatsAppIcon size={15} />
+                  <span>হোয়াটসঅ্যাপে মেসেজ দিন</span>
+                </a>
+              </div>
+            </div>
+          </aside>
+        </main>
+      </div>
+
+      {/* PORTAL-ANCHORED MOBILE STICKY BAR (Guaranteed viewport-fixed) */}
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <div className="fd-mobile-sticky-bar" role="region" aria-label="তাৎক্ষণিক যোগাযোগ">
+            {rentFormatted && (
+              <div className="fd-mobile-sticky-bar__rent">
+                <strong>{rentFormatted}/মাস</strong>
+                {inclusiveBills && <span>গ্যাস-পানি বিল সহ</span>}
+              </div>
+            )}
+            <div className="fd-mobile-sticky-bar__actions">
+              <a
+                href={`tel:${primaryPhone}`}
+                className="fd-mobile-bar-btn fd-mobile-bar-btn--call"
+              >
+                <PhoneIcon size={13} />
+                <span>কল করুন</span>
+              </a>
               <a
                 href={whatsappUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="fd-btn fd-btn--whatsapp"
+                className="fd-mobile-bar-btn fd-mobile-bar-btn--wa"
               >
-                💬 হোয়াটসঅ্যাপে মেসেজ দিন
+                <WhatsAppIcon size={14} />
+                <span>হোয়াটসঅ্যাপ</span>
               </a>
             </div>
-          </div>
-        </aside>
-      </main>
-
-      {/* =====================================================================
-          MOBILE FIXED BOTTOM STICKY CONTACT BAR (<= 768px ONLY)
-         ===================================================================== */}
-      <div className="fd-mobile-sticky-bar" role="region" aria-label="তাৎক্ষণিক যোগাযোগ">
-        {rentFormatted && (
-          <div className="fd-mobile-sticky-bar__rent">
-            <strong>{rentFormatted}/মাস</strong>
-            {inclusiveBills && <span>(গ্যাস-পানি সহ)</span>}
-          </div>
+          </div>,
+          document.body
         )}
-        <div className="fd-mobile-sticky-bar__actions">
-          <a
-            href={`tel:${building.contact.phone || '01817526285'}`}
-            className="fd-mobile-bar-btn fd-mobile-bar-btn--call"
-          >
-            📞 কল
-          </a>
-          <a
-            href={whatsappUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="fd-mobile-bar-btn fd-mobile-bar-btn--wa"
-          >
-            💬 হোয়াটসঅ্যাপ
-          </a>
-        </div>
-      </div>
 
-      {/* =====================================================================
-          FULLSCREEN LIGHTBOX MODAL (Photos & Widescreen Videos)
-         ===================================================================== */}
-      {activeLightboxItem && (
-        <div
-          className="fd-lightbox"
-          role="dialog"
-          aria-modal="true"
-          aria-label="ছবি ও ভিডিও বড় পর্দায় দেখুন"
-          onClick={closeLightbox}
-          onTouchStart={handleLightboxTouchStart}
-          onTouchEnd={handleLightboxTouchEnd}
-        >
-          <button
-            type="button"
-            className="fd-lightbox__close"
+      {/* PORTAL-ANCHORED FULLSCREEN LIGHTBOX MODAL */}
+      {activeLightboxItem &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="fd-lightbox"
+            role="dialog"
+            aria-modal="true"
+            aria-label="ছবি ও ভিডিও বড় পর্দায় দেখুন"
             onClick={closeLightbox}
-            aria-label="বন্ধ করুন"
+            onTouchStart={handleLightboxTouchStart}
+            onTouchEnd={handleLightboxTouchEnd}
           >
-            ✕
-          </button>
-
-          {flatMediaList.length > 1 && (
             <button
               type="button"
-              className="fd-lightbox__nav fd-lightbox__nav--prev"
-              onClick={showPrev}
-              aria-label="আগেরটি"
+              className="fd-lightbox__close"
+              onClick={closeLightbox}
+              aria-label="বন্ধ করুন"
             >
-              <span className="fd-lightbox__arrow-desktop" aria-hidden="true">‹</span>
-              <span className="fd-lightbox__arrow-mobile" aria-hidden="true">⬅️</span>
+              <CloseIcon size={18} />
             </button>
-          )}
 
-          <figure
-            className="fd-lightbox__figure"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {activeLightboxItem.type === 'video' ? (
-              <div className="fd-lightbox__video-box">
-                <DriveVideoPlayer
-                  key={activeLightboxItem.id}
-                  driveFileId={activeLightboxItem.driveFileId}
-                  fallbackUrl={activeLightboxItem.previewUrl}
-                  title={activeLightboxItem.labelBn || activeLightboxItem.sectionTitleBn}
-                  autoPlay
-                />
-              </div>
-            ) : (
-              <img
-                src={getMediaFullUrl(activeLightboxItem)}
-                alt={activeLightboxItem.labelBn || activeLightboxItem.sectionTitleBn}
-                className="fd-lightbox__img"
-              />
+            {flatMediaList.length > 1 && (
+              <button
+                type="button"
+                className="fd-lightbox__nav fd-lightbox__nav--prev"
+                onClick={showPrev}
+                aria-label="আগেরটি"
+              >
+                <ArrowLeftIcon size={18} />
+              </button>
             )}
-            <figcaption className="fd-lightbox__caption">
-              <span>{activeLightboxItem.sectionTitleBn}</span>
-              <span className="fd-lightbox__counter">
-                {toBanglaDigits(lightboxIndex + 1)} / {toBanglaDigits(flatMediaList.length)}
-              </span>
-            </figcaption>
-          </figure>
 
-          {flatMediaList.length > 1 && (
-            <button
-              type="button"
-              className="fd-lightbox__nav fd-lightbox__nav--next"
-              onClick={showNext}
-              aria-label="পরেরটি"
+            <figure
+              className="fd-lightbox__figure"
+              onClick={(e) => e.stopPropagation()}
             >
-              <span className="fd-lightbox__arrow-desktop" aria-hidden="true">›</span>
-              <span className="fd-lightbox__arrow-mobile" aria-hidden="true">➡️</span>
-            </button>
-          )}
-        </div>
-      )}
+              {activeLightboxItem.type === 'video' ? (
+                <div className="fd-lightbox__video-box">
+                  <DriveVideoPlayer
+                    key={activeLightboxItem.id}
+                    driveFileId={activeLightboxItem.driveFileId}
+                    fallbackUrl={activeLightboxItem.previewUrl}
+                    title={activeLightboxItem.labelBn || activeLightboxItem.sectionTitleBn}
+                    autoPlay
+                  />
+                </div>
+              ) : (
+                <div className="fd-lightbox__img-stage">
+                  <img
+                    key={activeLightboxItem.id}
+                    src={getMediaFullUrl(activeLightboxItem)}
+                    alt={activeLightboxItem.labelBn || activeLightboxItem.sectionTitleBn}
+                    className="fd-lightbox__img"
+                  />
+                </div>
+              )}
+              <figcaption className="fd-lightbox__caption">
+                <span>{activeLightboxItem.sectionTitleBn}</span>
+                <span className="fd-lightbox__counter">
+                  {toBanglaDigits(lightboxIndex + 1)} / {toBanglaDigits(flatMediaList.length)}
+                </span>
+              </figcaption>
+            </figure>
+
+            {flatMediaList.length > 1 && (
+              <button
+                type="button"
+                className="fd-lightbox__nav fd-lightbox__nav--next"
+                onClick={showNext}
+                aria-label="পরেরটি"
+              >
+                <ArrowRightIcon size={18} />
+              </button>
+            )}
+          </div>,
+          document.body
+        )}
     </div>
   );
 }
