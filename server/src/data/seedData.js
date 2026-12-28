@@ -39,7 +39,7 @@ export const DEFAULT_EXPENSES = {
 };
 
 export const DEFAULT_SETTINGS = {
-  contact_phones: ['01817526285', '01815023898'],
+  contact_phones: ['01815023898', '01817526285'],
   whatsapp_number: '8801815023898',
   building_name: 'মনি লজ',
   building_meta: DEFAULT_BUILDING_META,

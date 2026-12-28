@@ -30,11 +30,11 @@ export const building = {
 
   contact: {
     personBn: 'বাড়িওয়ালা / কেয়ারটেকার',
-    phone: '01817526285',
-    phoneSecondary: '01815023898',
+    phone: '01815023898',
+    phoneSecondary: '01817526285',
     phones: [
-      { raw: '01817526285', display: '01817-526285', displayBn: '০১৮১৭-৫২৬২৮৫' },
       { raw: '01815023898', display: '01815-023898', displayBn: '০১৮১৫-০২৩৮৯৮' },
+      { raw: '01817526285', display: '01817-526285', displayBn: '০১৮১৭-৫২৬২৮৫' },
     ],
     whatsapp: '8801815023898',
     externalMediaUrl: 'http://tiny.cc/FlatsPhotosAndVideo',
