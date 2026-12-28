@@ -1,12 +1,22 @@
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useState, useEffect, useRef } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import PublicNavbar from '../../components/common/PublicNavbar.jsx';
 import FloorCompassFrame from '../../components/floormap/FloorCompassFrame.jsx';
 import FloorABlueprint from '../../components/floormap/FloorABlueprint.jsx';
 import FloorBBlueprint from '../../components/floormap/FloorBBlueprint.jsx';
 import FloorCBlueprint from '../../components/floormap/FloorCBlueprint.jsx';
 import FloorDEBlueprint from '../../components/floormap/FloorDEBlueprint.jsx';
 import { isUnitAvailable } from '../../components/floormap/UnitStatusElements.jsx';
+import { FloorMapSkeleton } from '../../components/common/PublicSkeletons.jsx';
+import {
+  ArrowRightIcon,
+  CarIcon,
+  HomeIcon,
+  LockIcon,
+  CheckCircleIcon,
+} from '../../components/common/Icons.jsx';
 import { useBuilding } from '../../context/BuildingContext.jsx';
-import { monthBn } from '../../lib/bangla.js';
+import { formatTaka, monthBn } from '../../lib/bangla.js';
 import '../../components/floormap/floormap.css';
 
 // Complete blueprint registry across all 5 floors (A, B, C, D, E)
@@ -18,86 +28,41 @@ const FLOOR_BLUEPRINTS = {
   E: FloorDEBlueprint,
 };
 
-/** Hand-drawn ornamental Alpana divider (~~~ ❖ ~~~) placed beneath the page title. */
-function AlpanaTitleDivider() {
-  return (
-    <div className="fmap-title-divider" aria-hidden="true">
-      <svg viewBox="0 0 260 22" className="fmap-title-divider__svg" fill="none">
-        <g stroke="#C85A32" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M 8,11 C 28,5 44,17 64,11 C 80,6 94,15 110,11" strokeWidth="1.35" />
-          <path d="M 48,11 C 54,6 62,6 66,11" strokeWidth="0.9" opacity="0.7" />
-          <circle cx="115" cy="11" r="1.6" fill="#C85A32" stroke="none" />
-
-          <path
-            d="M 130,3 L 138,11 L 130,19 L 122,11 Z"
-            fill="#C85A32"
-            fillOpacity="0.18"
-            strokeWidth="1.4"
-          />
-          <circle cx="130" cy="11" r="2" fill="#C85A32" stroke="none" />
-          <circle cx="125" cy="6" r="1" fill="#C85A32" stroke="none" />
-          <circle cx="135" cy="6" r="1" fill="#C85A32" stroke="none" />
-          <circle cx="125" cy="16" r="1" fill="#C85A32" stroke="none" />
-          <circle cx="135" cy="16" r="1" fill="#C85A32" stroke="none" />
-
-          <circle cx="145" cy="11" r="1.6" fill="#C85A32" stroke="none" />
-          <path d="M 150,11 C 166,15 180,6 196,11 C 216,17 232,5 252,11" strokeWidth="1.35" />
-          <path d="M 194,11 C 198,6 206,6 212,11" strokeWidth="0.9" opacity="0.7" />
-        </g>
-      </svg>
-    </div>
-  );
-}
-
 /**
- * Builds the dynamic legend pills for a floor based on each unit's live
- * availability status (`available`, `occupied`, or `owner`) + Garage on Floor A.
+ * Builds concise status legend pills for the active floor.
  */
 function buildDynamicLegendPills(floor) {
-  const unitCount = floor.units.length;
   const pills = [];
 
-  // On Ground Floor (Floor A), prepend the Garage legend pill
   if (floor.id === 'A') {
     pills.push({
       key: 'garage',
       swatch: 'owner',
-      statusDot: '🚗',
-      textBn: 'গ্যারেজ ও পার্কিং (বাম পাশ)',
+      iconType: 'garage',
+      textBn: 'গ্যারেজ ও পার্কিং',
       isAvailable: false,
     });
   }
 
-  floor.units.forEach((unit, idx) => {
-    let zoneSwatch = 'tenant';
-    if (unit.status === 'owner') {
-      zoneSwatch = 'owner';
-    } else if (floor.id === 'A') {
-      zoneSwatch = idx === 0 ? 'ochre' : 'tenant';
-    } else if (unitCount === 3) {
-      zoneSwatch = idx === 0 ? 'green' : idx === 1 ? 'ochre' : 'tenant';
-    } else if (unitCount === 2) {
-      zoneSwatch = idx === 0 ? 'green' : 'tenant';
-    }
-
+  floor.units.forEach((unit) => {
     if (unit.status === 'owner') {
       pills.push({
         key: unit.id,
         swatch: 'owner',
-        statusDot: '🏠',
-        textBn: `ইউনিট ${unit.id}: বাড়িওয়ালা (মালিকের নিজস্ব বাসস্থান)`,
+        iconType: 'owner',
+        textBn: `ইউনিট ${unit.id} · বাড়িওয়ালা`,
         isAvailable: false,
       });
       return;
     }
 
     if (isUnitAvailable(unit)) {
-      const fromText = unit.availableFrom ? ` (${monthBn(unit.availableFrom)} হতে)` : '';
+      const fromText = unit.availableFrom ? ` (${monthBn(unit.availableFrom)})` : '';
       pills.push({
         key: unit.id,
-        swatch: zoneSwatch,
-        statusDot: '🟢',
-        textBn: `ইউনিট ${unit.id}: ভাড়া হবে${fromText} — ছবি ও ভিডিও দেখুন`,
+        swatch: 'green',
+        iconType: 'available',
+        textBn: `ইউনিট ${unit.id} · খালি আছে${fromText}`,
         isAvailable: true,
         unitId: unit.id,
       });
@@ -106,9 +71,9 @@ function buildDynamicLegendPills(floor) {
 
     pills.push({
       key: unit.id,
-      swatch: zoneSwatch,
-      statusDot: '🔒',
-      textBn: `ইউনিট ${unit.id}: ভাড়া হয়ে গেছে`,
+      swatch: 'tenant',
+      iconType: 'occupied',
+      textBn: `ইউনিট ${unit.id} · ভাড়া হয়ে গেছে`,
       isAvailable: false,
     });
   });
@@ -116,19 +81,23 @@ function buildDynamicLegendPills(floor) {
   pills.push({
     key: 'stairs',
     swatch: 'stairs',
-    statusDot: null,
-    textBn: 'সিঁড়ি ঘর ও প্রবেশপথ',
+    iconType: null,
+    textBn: 'সিঁড়ি ও লবি',
     isAvailable: false,
   });
 
   return pills;
 }
 
-/** Page 2 — Interactive Architectural Floor Map View (ফ্লোর ম্যাপ ভিউ). */
+/** Page 2 — Serene Architectural Studio Floor Plan View (/floor/:floorNumber). */
 export default function FloorMapPage() {
-  const { building, floors } = useBuilding();
+  const { building, floors, isPublicHydrating } = useBuilding();
   const { floorNumber } = useParams();
+  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
+
+  const [zoomed, setZoomed] = useState(false);
+  const zoomScrollRef = useRef(null);
 
   const orderedFloors = floors
     .filter((f) => f.isVisible !== false)
@@ -139,6 +108,36 @@ export default function FloorMapPage() {
   const currentFloor =
     floors.find((f) => String(f.floorNumber) === String(floorNumber)) || floorB;
 
+  const availableUnitsOnFloor = currentFloor.units.filter(isUnitAvailable);
+  const primaryAvailableUnit = availableUnitsOnFloor[0] || null;
+  const requestedUnitId = (searchParams.get('unit') || '').toUpperCase();
+
+  // Reset zoom on floor switch
+  useEffect(() => {
+    setZoomed(false);
+  }, [currentFloor.id]);
+
+  // When zoomed in, smoothly center horizontally on the highlighted/available unit wing
+  useEffect(() => {
+    if (!zoomed || !zoomScrollRef.current) return;
+    const el = zoomScrollRef.current;
+    const targetId = requestedUnitId || primaryAvailableUnit?.id || '';
+    const idx = currentFloor.units.findIndex((u) => u.id.toUpperCase() === targetId);
+    const unitCount = currentFloor.units.length;
+
+    let ratio = 0.5;
+    if (idx === 0 && currentFloor.id !== 'A') ratio = 0.08;
+    else if (idx === unitCount - 1) ratio = 0.92;
+    else if (idx > 0) ratio = 0.5;
+
+    const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
+    el.scrollTo({ left: maxScroll * ratio, behavior: 'smooth' });
+  }, [zoomed, currentFloor, requestedUnitId, primaryAvailableUnit]);
+
+  if (isPublicHydrating) {
+    return <FloorMapSkeleton />;
+  }
+
   const ActiveBlueprint =
     FLOOR_BLUEPRINTS[currentFloor.id] ||
     (currentFloor.floorNumber >= 6 || currentFloor.units.length === 3
@@ -146,18 +145,14 @@ export default function FloorMapPage() {
       : FloorBBlueprint);
 
   const legendPills = buildDynamicLegendPills(currentFloor);
-  const floorHasAvailable = currentFloor.units.some(isUnitAvailable);
 
   return (
-    <div className="fmap-page">
-      {/* Top Bar (Back Button + Floor Switcher), Title, Alpana Divider & Dynamic Legend Pills */}
-      <header className="fmap-header">
-        <div className="fmap-header__nav">
-          <Link to="/" className="fmap-back-btn">
-            ⬅️ হোম পেজে ফিরে যান
-          </Link>
+    <div className="fmap-shell ml-page-enter">
+      <PublicNavbar activeFloorNumber={currentFloor.floorNumber} />
 
-          {/* Top Floor Switcher Bar */}
+      <div className="fmap-page">
+        {/* Clean Editorial Studio Masthead + Segmented Pill Floor Switcher */}
+        <header className="fmap-header ml-reveal">
           <nav className="fmap-switcher" aria-label="অন্যান্য তলার ফ্লোর ম্যাপ দেখুন">
             {orderedFloors.map((f) => {
               const isActive = f.id === currentFloor.id;
@@ -169,62 +164,124 @@ export default function FloorMapPage() {
                   onClick={() => navigate(`/floor/${f.floorNumber}`)}
                   className={`fmap-switcher__btn ${isActive ? 'fmap-switcher__btn--active' : ''}`}
                 >
-                  {f.nameBn} ({f.id})
+                  <span>{f.nameBn}</span>
+                  <small className="fmap-switcher__code">{f.id}</small>
                   {hasOpen && (
                     <span
                       className="fmap-switcher__dot fmap-switcher__dot--open"
-                      title="এই তলায় ফ্ল্যাট খালি আছে (ভাড়া হবে)"
+                      title="এই তলায় ফ্ল্যাট খালি আছে"
                     />
                   )}
                 </button>
               );
             })}
           </nav>
-        </div>
 
-        <h1 className="fmap-header__title">
-          {currentFloor.titleBn || `${currentFloor.nameBn} (ফ্লোর ${currentFloor.id})`}
-        </h1>
+          <div className="fmap-header__titles">
+            <span className="fmap-header__kicker">
+              স্থাপত্য ফ্লোর প্ল্যান · ফ্লোর {currentFloor.id}
+            </span>
+            <h1 className="fmap-header__title">
+              {currentFloor.titleBn || `${currentFloor.nameBn} — ইউনিট বিন্যাস`}
+            </h1>
+          </div>
 
-        <AlpanaTitleDivider />
+          {/* Quiet Status Legend Strip */}
+          <ul className="fmap-legend" aria-label="ইউনিটের বর্তমান অবস্থা">
+            {legendPills.map((pill) => (
+              <li
+                key={pill.key}
+                className={`fmap-legend__pill ${
+                  pill.isAvailable ? 'fmap-legend__pill--available' : ''
+                }`}
+                onClick={
+                  pill.isAvailable ? () => navigate(`/flat/${pill.unitId}`) : undefined
+                }
+                role={pill.isAvailable ? 'button' : undefined}
+                tabIndex={pill.isAvailable ? 0 : undefined}
+                onKeyDown={
+                  pill.isAvailable
+                    ? (e) => {
+                        if (e.key === 'Enter' || e.key === ' ') navigate(`/flat/${pill.unitId}`);
+                      }
+                    : undefined
+                }
+              >
+                {pill.iconType === 'available' ? (
+                  <span className="fmap-legend__live-dot" aria-hidden="true" />
+                ) : (
+                  <span className={`fmap-legend__swatch fmap-legend__swatch--${pill.swatch}`} />
+                )}
+                {pill.iconType === 'garage' && <CarIcon size={13} />}
+                {pill.iconType === 'owner' && <HomeIcon size={13} />}
+                {pill.iconType === 'occupied' && <LockIcon size={12} />}
+                <span>{pill.textBn}</span>
+                {pill.isAvailable && <ArrowRightIcon size={13} />}
+              </li>
+            ))}
+          </ul>
+        </header>
 
-        {/* Dynamic Status Legend Pills */}
-        <ul className="fmap-legend" aria-label="ইউনিটের বর্তমান অবস্থা ও রঙের অর্থ">
-          {legendPills.map((pill) => (
-            <li
-              key={pill.key}
-              className={`fmap-legend__pill ${
-                pill.isAvailable ? 'fmap-legend__pill--available' : ''
-              }`}
-              onClick={
-                pill.isAvailable ? () => navigate(`/flat/${pill.unitId}`) : undefined
-              }
-              role={pill.isAvailable ? 'button' : undefined}
-              tabIndex={pill.isAvailable ? 0 : undefined}
-              onKeyDown={
-                pill.isAvailable
-                  ? (e) => {
-                      if (e.key === 'Enter' || e.key === ' ') navigate(`/flat/${pill.unitId}`);
-                    }
-                  : undefined
-              }
-            >
-              <span className={`fmap-legend__swatch fmap-legend__swatch--${pill.swatch}`} />
-              {pill.statusDot && <span aria-hidden="true">{pill.statusDot}</span>}
-              <span>{pill.textBn}</span>
-            </li>
-          ))}
-        </ul>
-      </header>
+        {/* Note: No transform animation on .fmap-main so mobile position:fixed .occupied-popover anchors cleanly to viewport */}
+        <main className="fmap-main" key={currentFloor.id}>
+          <FloorCompassFrame
+            surroundings={building.surroundings}
+            zoomed={zoomed}
+            onToggleZoom={() => setZoomed((z) => !z)}
+            zoomLabel={
+              primaryAvailableUnit
+                ? `ইউনিট ${primaryAvailableUnit.id} বড় করে দেখুন`
+                : 'নকশা বড় করে দেখুন'
+            }
+            zoomScrollRef={zoomScrollRef}
+          >
+            <ActiveBlueprint floor={currentFloor} />
+          </FloorCompassFrame>
 
-      <main className="fmap-main">
-        <FloorCompassFrame
-          surroundings={building.surroundings}
-          hasAvailableUnit={floorHasAvailable}
-        >
-          <ActiveBlueprint floor={currentFloor} />
-        </FloorCompassFrame>
-      </main>
+          {/* High-Contrast Dark Charcoal Vacant Unit Floating Anchor Bar */}
+          {availableUnitsOnFloor.length > 0 && (
+            <section className="fmap-cta-strip ml-reveal ml-reveal--d1" aria-label="এই তলার খালি ফ্ল্যাট">
+              {availableUnitsOnFloor.map((u) => {
+                const rentNum = Number(u.rent) || 0;
+                const fromText = u.availableFrom ? `${monthBn(u.availableFrom)} হতে` : '';
+                return (
+                  <div key={u.id} className="fmap-cta-card">
+                    <div className="fmap-cta-card__info">
+                      <div className="fmap-cta-card__badges">
+                        <span className="fmap-cta-card__open">
+                          <span className="fmap-cta-card__pulse" aria-hidden="true" />
+                          <span>ইউনিট {u.id} খালি আছে</span>
+                        </span>
+                        {fromText && <span className="fmap-cta-card__from">{fromText}</span>}
+                      </div>
+
+                      <div className="fmap-cta-card__rent-row">
+                        {rentNum > 0 && (
+                          <span className="fmap-cta-card__rent">
+                            <strong>{formatTaka(rentNum)}</strong>
+                            <small>/ মাস</small>
+                          </span>
+                        )}
+                        {u.inclusiveBills !== false && (
+                          <span className="fmap-cta-card__inc">
+                            <CheckCircleIcon size={14} />
+                            <span>গ্যাস, পানি ও ময়লা বিল অন্তর্ভুক্ত</span>
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <Link to={`/flat/${u.id}`} className="fmap-cta-card__btn">
+                      <span>ফ্ল্যাট ও ভিডিও দেখুন</span>
+                      <ArrowRightIcon size={16} />
+                    </Link>
+                  </div>
+                );
+              })}
+            </section>
+          )}
+        </main>
+      </div>
     </div>
   );
 }

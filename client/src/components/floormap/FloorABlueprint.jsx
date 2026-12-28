@@ -195,7 +195,7 @@ export default function FloorABlueprint({ floor }) {
               fontWeight="700"
               fontFamily="var(--font-heading)"
             >
-              🚗 গ্যারেজ ও পার্কিং (ভবনের প্রবেশপথ)
+              গ্যারেজ ও পার্কিং (ভবনের প্রবেশপথ)
             </text>
           </g>
         </g>

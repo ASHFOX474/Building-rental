@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { monthBn } from '../../lib/bangla.js';
+import { LockIcon } from '../common/Icons.jsx';
 
 /** True when a unit is marked To-Let / Available in central building data. */
 export function isUnitAvailable(unit) {
@@ -66,8 +67,7 @@ export function useOccupiedPopup() {
 }
 
 /**
- * SVG badge for an AVAILABLE unit: "🟢 ভাড়া হবে ([Month] হতে)"
- * Placed prominently inside the unit near the Drawing & Dining room or unit tag.
+ * SVG badge for an AVAILABLE unit: "ভাড়া হবে ([Month] হতে)" with pulsing green dot
  */
 export function AvailableStatusBadgeSvg({
   x,
@@ -93,7 +93,6 @@ export function AvailableStatusBadgeSvg({
         stroke="#2D6A4F"
         strokeWidth="1.8"
       />
-      {/* Pulsing green availability dot */}
       <circle
         cx={-width / 2 + 13}
         cy="0"
@@ -118,9 +117,8 @@ export function AvailableStatusBadgeSvg({
 
 /**
  * SVG content inside a unit's Drawing & Dining Room:
- * - If AVAILABLE: renders the prominent "🎥 ছবি এবং ভিডিও দেখুন ➔" CTA button.
- * - If OCCUPIED : hides the media button for tenant privacy and renders a calm
- *                 static "🔒 ভাড়া হয়ে গেছে" badge instead.
+ * - If AVAILABLE: renders the prominent vector-icon "ছবি এবং ভিডিও দেখুন" CTA button.
+ * - If OCCUPIED : renders a calm vector-lock "ভাড়া হয়ে গেছে" badge.
  */
 export function RoomStatusActionSvg({
   x,
@@ -135,11 +133,11 @@ export function RoomStatusActionSvg({
   compact = false,
 }) {
   if (isAvailable) {
-    const w = compact ? 124 : 206;
+    const w = compact ? 126 : 206;
     const h = compact ? 34 : 42;
     const rx = compact ? 9 : 11;
-    const fontSize = compact ? 11 : 14.5;
-    const text = compact ? '🎥 ছবি ও ভিডিও ➔' : '🎥 ছবি এবং ভিডিও দেখুন ➔';
+    const fontSize = compact ? 11 : 14;
+    const text = compact ? 'ছবি ও ভিডিও →' : 'ছবি এবং ভিডিও দেখুন →';
 
     return (
       <g
@@ -149,7 +147,7 @@ export function RoomStatusActionSvg({
         onMouseEnter={onMouseEnterBtn}
         onMouseLeave={onMouseLeaveBtn}
       >
-        <rect x={-w / 2 + 2} y={-h / 2 + 3} width={w} height={h} rx={rx} fill="#1F2421" />
+        <rect x={-w / 2 + 1.5} y={-h / 2 + 2.5} width={w} height={h} rx={rx} fill="rgba(31,36,33,0.85)" />
         <rect
           x={-w / 2}
           y={-h / 2}
@@ -158,11 +156,18 @@ export function RoomStatusActionSvg({
           rx={rx}
           fill={isBtnHovered ? hoverColor : accentColor}
           stroke="#1F2421"
-          strokeWidth={compact ? '1.8' : '2'}
+          strokeWidth={compact ? '1.6' : '1.8'}
         />
+        {/* Crisp vector video play badge on left */}
+        {!compact && (
+          <g transform={`translate(${-w / 2 + 18}, 0)`} stroke="#FFFFFF" strokeWidth="1.6" fill="none">
+            <rect x="-7" y="-5" width="10" height="10" rx="2" />
+            <path d="M3 -2 L7 -4.5 V4.5 L3 2" />
+          </g>
+        )}
         <text
-          x="0"
-          y="4"
+          x={compact ? '0' : '8'}
+          y="4.5"
           textAnchor="middle"
           fill="#FFFFFF"
           fontSize={fontSize}
@@ -175,10 +180,10 @@ export function RoomStatusActionSvg({
     );
   }
 
-  // OCCUPIED STATE: Calm static tag "🔒 ভাড়া হয়ে গেছে" (No media button)
-  const w = compact ? 114 : 148;
-  const h = compact ? 26 : 32;
-  const fontSize = compact ? 11 : 13;
+  // OCCUPIED STATE: Vector lock + "ভাড়া হয়ে গেছে"
+  const w = compact ? 114 : 146;
+  const h = compact ? 26 : 31;
+  const fontSize = compact ? 11 : 12.8;
 
   return (
     <g className="bp-occupied-tag" transform={`translate(${x}, ${y})`}>
@@ -190,10 +195,14 @@ export function RoomStatusActionSvg({
         rx={h / 2}
         fill="#E6E1D6"
         stroke="#8C857B"
-        strokeWidth="1.5"
+        strokeWidth="1.4"
       />
+      <g transform={`translate(${-w / 2 + (compact ? 14 : 20)}, 0)`} stroke="#5C5852" strokeWidth="1.5" fill="none">
+        <rect x="-4.5" y="-1" width="9" height="6.5" rx="1.3" />
+        <path d="M-2.5 -1 V-3.2 A2.5 2.5 0 0 1 2.5 -3.2 V-1" />
+      </g>
       <text
-        x="0"
+        x="6"
         y="4.5"
         textAnchor="middle"
         fill="#5C5852"
@@ -201,15 +210,14 @@ export function RoomStatusActionSvg({
         fontWeight="700"
         fontFamily="var(--font-heading)"
       >
-        🔒 ভাড়া হয়ে গেছে
+        ভাড়া হয়ে গেছে
       </text>
     </g>
   );
 }
 
 /**
- * Floating Hover/Tap Popover displayed over an OCCUPIED tenant unit when the
- * visitor hovers (desktop) or taps (mobile/tablet) on that unit.
+ * Floating Hover/Tap Popover displayed over an OCCUPIED tenant unit.
  */
 export function OccupiedUnitPopover({ activeUnit, position }) {
   if (!activeUnit || !position) return null;
@@ -224,7 +232,8 @@ export function OccupiedUnitPopover({ activeUnit, position }) {
       <div className="occupied-popover__card">
         <span className="occupied-popover__unit-chip">ইউনিট {activeUnit}</span>
         <p className="occupied-popover__title">
-          🔒 এই ইউনিটটি বর্তমানে ভাড়া হয়ে গেছে
+          <LockIcon size={15} />
+          <span>এই ইউনিটটি বর্তমানে ভাড়া হয়ে গেছে</span>
         </p>
         <p className="occupied-popover__sub">
           ছবি ও ভিডিও শুধুমাত্র খালি ফ্ল্যাটের জন্য উন্মুক্ত
