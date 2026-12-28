@@ -39,6 +39,7 @@ export default function Building({ floors, onlyAvailable }) {
                   unit={unit}
                   side={unitSide(floor.units, i)}
                   dimmed={onlyAvailable && unit.status !== 'available'}
+                  showFloorTag={i === 0}
                 />
               ))}
             </div>
