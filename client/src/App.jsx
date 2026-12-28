@@ -5,8 +5,11 @@ import FlatDetailsPage from './pages/public/FlatDetailsPage.jsx';
 import AdminDashboardPage from './pages/admin/AdminDashboardPage.jsx';
 import RouteManifestSync from './components/pwa/RouteManifestSync.jsx';
 import AdminReturnBar from './components/admin/AdminReturnBar.jsx';
+import { useScrollReveal } from './lib/useScrollReveal.js';
 
 export default function App() {
+  useScrollReveal();
+
   return (
     <>
       <RouteManifestSync />
