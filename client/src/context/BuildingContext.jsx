@@ -57,7 +57,58 @@ const BANGLA_FLOOR_ORDINALS = {
   10: '১০ম তলা',
 };
 
-const SAVE_ERROR_MSG_BN = '⚠️ ইন্টারনেট সংযোগ চেক করুন, ডাটা সেভ হয়নি';
+const SAVE_ERROR_MSG_BN = 'ইন্টারনেট সংযোগ চেক করুন, ডাটা সেভ হয়নি';
+const PUBLIC_CACHE_KEY = 'moni-lodge-public-cache-v2';
+const PUBLIC_CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
+
+function readCachedPublicState() {
+  if (typeof window === 'undefined') return null;
+  try {
+    const isOnAdmin =
+      window.location.pathname === '/admin' ||
+      window.location.pathname.startsWith('/admin/');
+    if (isOnAdmin) return null;
+    const raw = window.sessionStorage.getItem(PUBLIC_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (
+      !parsed ||
+      !parsed.cachedAt ||
+      Date.now() - parsed.cachedAt > PUBLIC_CACHE_TTL_MS ||
+      !Array.isArray(parsed.floors)
+    ) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedPublicState(state) {
+  if (typeof window === 'undefined' || !state || state.scope !== 'public') return;
+  try {
+    window.sessionStorage.setItem(
+      PUBLIC_CACHE_KEY,
+      JSON.stringify({
+        building: state.building,
+        floors: state.floors,
+        cachedAt: Date.now(),
+      })
+    );
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function clearCachedPublicState() {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.removeItem(PUBLIC_CACHE_KEY);
+  } catch {
+    // Ignore
+  }
+}
 
 export function getBanglaFloorOrdinal(num) {
   return BANGLA_FLOOR_ORDINALS[num] || `${toBanglaDigits(num)}তম তলা`;
@@ -66,12 +117,13 @@ export function getBanglaFloorOrdinal(num) {
 const BuildingContext = createContext(null);
 
 export function BuildingProvider({ children }) {
-  const [building, setBuilding] = useState(initialBuilding);
-  const [floors, setFloors] = useState(initialFloors);
+  const cachedPublic = readCachedPublicState();
+  const [building, setBuilding] = useState(() => cachedPublic?.building || initialBuilding);
+  const [floors, setFloors] = useState(() => cachedPublic?.floors || initialFloors);
   const [paymentsByMonth, setPaymentsByMonth] = useState(initialPaymentsByMonth);
   const [expensesByMonth, setExpensesByMonth] = useState({});
   const [defaultExpenses, setDefaultExpenses] = useState(DEFAULT_EXPENSES_INITIAL);
-  const [stateScope, setStateScope] = useState('initial'); // 'initial' | 'public' | 'admin'
+  const [stateScope, setStateScope] = useState(() => (cachedPublic ? 'public' : 'initial')); // 'initial' | 'public' | 'admin'
 
   const [dbStatus, setDbStatus] = useState({
     loading: true,
@@ -141,6 +193,9 @@ export function BuildingProvider({ children }) {
     }
     if (state.scope === 'admin' || state.scope === 'public') {
       setStateScope(state.scope);
+    }
+    if (state.scope === 'public') {
+      writeCachedPublicState(state);
     }
   }, []);
 
@@ -354,6 +409,7 @@ export function BuildingProvider({ children }) {
   /** Update public contact numbers (primary phone, secondary phone, whatsapp). */
   const updateContactInfo = useCallback(
     (contactChanges) => {
+      clearCachedPublicState();
       setBuilding((prev) => ({
         ...prev,
         contact: {
@@ -485,6 +541,7 @@ export function BuildingProvider({ children }) {
       );
 
       if (skipDbPatch) return;
+      clearCachedPublicState();
 
       unitPatchQueueRef.current[unitId] = {
         ...(unitPatchQueueRef.current[unitId] || {}),
@@ -540,6 +597,7 @@ export function BuildingProvider({ children }) {
   /** Toggle whether a floor is visible on the Public Website (`isVisible`). */
   const toggleFloorVisibility = useCallback(
     (floorId) => {
+      clearCachedPublicState();
       const targetFloor = floorsRef.current.find((f) => f.id === floorId);
       const nextVisible = targetFloor ? targetFloor.isVisible === false : true;
 
@@ -675,6 +733,7 @@ export function BuildingProvider({ children }) {
         saveMonthlyExpense,
         updateUnit,
         dbStatus,
+        isPublicHydrating: dbStatus.loading && stateScope === 'initial',
         stateScope,
         refreshFromDb,
         loadAdminState,
