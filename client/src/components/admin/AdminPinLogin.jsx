@@ -1,14 +1,19 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useBuilding } from '../../context/BuildingContext.jsx';
+import {
+  ArrowLeftIcon,
+  LockIcon,
+  EyeIcon,
+  EyeOffIcon,
+  ArrowRightIcon,
+} from '../common/Icons.jsx';
 
 /**
- * Elderly-friendly flexible PIN / Password Login Screen for /admin.
- * Verifies PIN/password securely against the backend (`POST /api/db/admin/login`)
- * and hydrates the complete Admin dataset (all unit rents, ledgers, expenses) on unlock.
+ * Compact Cinematic Frosted-Slate Admin Login Vault (/admin).
  */
 export default function AdminPinLogin({ onUnlock }) {
-  const { loginAdmin } = useBuilding();
+  const { building, loginAdmin } = useBuilding();
   const [inputVal, setInputVal] = useState('');
   const [showSecret, setShowSecret] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -19,7 +24,7 @@ export default function AdminPinLogin({ onUnlock }) {
     e.preventDefault();
     const entered = inputVal.trim();
     if (!entered) {
-      setErrorMsg('❌ অনুগ্রহ করে আপনার গোপন পিন বা পাসওয়ার্ড লিখুন।');
+      setErrorMsg('অনুগ্রহ করে পিন বা পাসওয়ার্ড লিখুন।');
       setShakeKey((k) => k + 1);
       return;
     }
@@ -31,7 +36,7 @@ export default function AdminPinLogin({ onUnlock }) {
       if (onUnlock) onUnlock();
     } catch (err) {
       setErrorMsg(
-        err?.message || '❌ পিন বা পাসওয়ার্ড সঠিক নয়! অনুগ্রহ করে আবার চেষ্টা করুন।'
+        err?.message || 'পিন বা পাসওয়ার্ড সঠিক নয়। আবার চেষ্টা করুন।'
       );
       setShakeKey((k) => k + 1);
     } finally {
@@ -40,27 +45,31 @@ export default function AdminPinLogin({ onUnlock }) {
   };
 
   return (
-    <div className="adm-login-page">
-      <div className="adm-login-topbar">
-        <Link to="/" className="adm-back-btn">
-          ⬅️ মূল ওয়েবসাইটে ফিরে যান
-        </Link>
-      </div>
-
+    <div className="adm-login-shell ml-page-enter">
       <section
         key={shakeKey}
-        className={`adm-puthi-card adm-pin-card ${errorMsg ? 'adm-pin-card--shake' : ''}`}
+        className={`adm-vault-card ${errorMsg ? 'adm-vault-card--shake' : ''}`}
         aria-label="বাড়িওয়ালা লগইন"
       >
-        <div className="adm-puthi-card__inner-rule" aria-hidden="true" />
+        <div className="adm-vault-card__top">
+          <Link to="/" className="adm-ghost-btn">
+            <ArrowLeftIcon size={13} />
+            <span>ওয়েবসাইট</span>
+          </Link>
+          <span className="adm-vault-badge">প্রাইভেট কনসোল</span>
+        </div>
 
-        <h1 className="adm-pin-card__title">🔒 বাড়িওয়ালা অ্যাডমিন প্যানেল</h1>
-        <p className="adm-pin-card__subtitle">
-          ভেতরে প্রবেশ করতে আপনার গোপন পিন বা পাসওয়ার্ড লিখুন
+        <div className="adm-vault-icon" aria-hidden="true">
+          <LockIcon size={20} />
+        </div>
+
+        <h1 className="adm-vault-title">{building?.name || 'মনি লজ'} অ্যাডমিন</h1>
+        <p className="adm-vault-sub">
+          ভাড়ার খাতা, টু-লেট ও ভবন সেটিংসে প্রবেশ করতে পিন লিখুন
         </p>
 
-        <form onSubmit={handleSubmit} className="adm-pass-form" noValidate>
-          <div className="adm-pass-input-wrap">
+        <form onSubmit={handleSubmit} className="adm-vault-form" noValidate>
+          <div className="adm-vault-input-wrap">
             <input
               id="admin-login-secret"
               type={showSecret ? 'text' : 'password'}
@@ -69,42 +78,42 @@ export default function AdminPinLogin({ onUnlock }) {
                 setInputVal(e.target.value);
                 if (errorMsg) setErrorMsg('');
               }}
-              placeholder="গোপন পিন বা পাসওয়ার্ড"
+              placeholder="পিন বা পাসওয়ার্ড লিখুন"
               autoComplete="current-password"
               maxLength={32}
               autoFocus
               aria-label="গোপন পিন বা পাসওয়ার্ড"
-              className="adm-pass-input"
+              className="adm-vault-input"
             />
             <button
               type="button"
-              className="adm-pass-toggle-btn"
+              className="adm-vault-eye"
               onClick={() => setShowSecret((v) => !v)}
               aria-label={showSecret ? 'পাসওয়ার্ড লুকান' : 'পাসওয়ার্ড দেখুন'}
               aria-pressed={showSecret}
-              title={showSecret ? 'লুকান' : 'দেখুন'}
             >
-              {showSecret ? '🙈' : '👁️'}
+              {showSecret ? <EyeOffIcon size={15} /> : <EyeIcon size={15} />}
             </button>
           </div>
 
           {errorMsg && (
-            <p className="adm-pin-error" role="alert">
+            <p className="adm-vault-error" role="alert">
               {errorMsg}
             </p>
           )}
 
           <button
             type="submit"
-            className="adm-pass-submit-btn"
+            className="adm-btn adm-btn--gold adm-btn--full"
             disabled={checking}
           >
-            {checking ? '⏳ যাচাই করা হচ্ছে...' : '🔓 প্রবেশ করুন'}
+            <span>{checking ? 'যাচাই হচ্ছে...' : 'প্রবেশ করুন'}</span>
+            {!checking && <ArrowRightIcon size={14} />}
           </button>
         </form>
 
-        <p className="adm-pin-hint">
-          লগআউট না করা পর্যন্ত এই ডিভাইসে লগইন সেভ থাকবে • শুধুমাত্র ভবন মালিক ও পরিবারের সদস্যদের জন্য
+        <p className="adm-vault-hint">
+          লগআউট না করা পর্যন্ত এই ব্রাউজারে সেশন সুরক্ষিতভাবে সংরক্ষিত থাকবে
         </p>
       </section>
     </div>

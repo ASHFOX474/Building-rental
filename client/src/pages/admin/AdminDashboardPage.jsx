@@ -9,38 +9,41 @@ import {
   isAdminAuthenticated,
   subscribeAdminAuth,
 } from '../../lib/adminAuth.js';
+import {
+  WalletIcon,
+  PhotoIcon,
+  SlidersIcon,
+  ArrowUpRightIcon,
+  LogoutIcon,
+} from '../../components/common/Icons.jsx';
 import '../../components/admin/admin.css';
 
 const ADMIN_TABS = [
   {
     id: 'ledger',
-    labelBn: '📖 ১. ভাড়ার খাতা (মাসের হিসাব)',
-    icon: '📖',
-    shortLabelBn: 'ভাড়ার খাতা',
+    labelBn: 'ভাড়ার খাতা',
+    Icon: WalletIcon,
   },
   {
     id: 'tolet',
-    labelBn: '🏠 ২. টু-লেট ও ছবি আপলোড',
-    icon: '🏠',
-    shortLabelBn: 'টু-লেট ও ছবি',
+    labelBn: 'টু-লেট ও মিডিয়া',
+    Icon: PhotoIcon,
   },
   {
     id: 'settings',
-    labelBn: '🏢 ৩. ভবন ও ভাড়াটিয়া সেটিংস',
-    icon: '🏢',
-    shortLabelBn: 'সেটিংস',
+    labelBn: 'সেটিংস',
+    Icon: SlidersIcon,
   },
 ];
 
 /**
- * Private Family Admin Panel (/admin)
- * Defaults to Tab 1 ("১. ভাড়ার খাতা") and restores a persistent server session.
+ * Compact Cinematic Dark-Glass Admin Operations Console (/admin).
  */
 export default function AdminDashboardPage() {
   const { building, dbStatus, stateScope, loadAdminState, logoutAdmin } = useBuilding();
   const [unlocked, setUnlocked] = useState(isAdminAuthenticated);
   const [activeTab, setActiveTab] = useState('ledger');
-  const [preselectedUnitId, setPreselectedUnitId] = useState('E1');
+  const [preselectedUnitId, setPreselectedUnitId] = useState('E3');
   const [loadingAdmin, setLoadingAdmin] = useState(false);
 
   useEffect(() => {
@@ -52,8 +55,6 @@ export default function AdminDashboardPage() {
     });
   }, []);
 
-  // Whenever an authenticated admin opens /admin after browsing public pages,
-  // hydrate the full unredacted Admin dataset (all unit rents, tenants, ledgers, expenses).
   useEffect(() => {
     if (!unlocked || dbStatus.loading || stateScope === 'admin') return;
     let active = true;
@@ -79,7 +80,7 @@ export default function AdminDashboardPage() {
     try {
       await logoutAdmin();
     } catch {
-      // The building context reports the failed logout.
+      // Handled by context toast
     }
   };
 
@@ -91,11 +92,13 @@ export default function AdminDashboardPage() {
 
   if (stateScope !== 'admin' && (dbStatus.loading || loadingAdmin)) {
     return (
-      <div className="adm-login-page">
-        <section className="adm-puthi-card adm-pin-card" aria-busy="true">
-          <div className="adm-puthi-card__inner-rule" aria-hidden="true" />
-          <h1 className="adm-pin-card__title">⏳ ভাড়ার খাতা লোড হচ্ছে...</h1>
-          <p className="adm-pin-card__subtitle">
+      <div className="adm-login-shell">
+        <section className="adm-vault-card" aria-busy="true">
+          <div className="ml-skel-status-pill" style={{ margin: '0 auto 10px' }}>
+            <span className="ml-skel-pulse-dot" aria-hidden="true" />
+            <span>ড্যাশবোর্ড লোড হচ্ছে…</span>
+          </div>
+          <p className="adm-vault-sub" style={{ margin: 0 }}>
             অনুগ্রহ করে একটু অপেক্ষা করুন
           </p>
         </section>
@@ -108,59 +111,67 @@ export default function AdminDashboardPage() {
   }
 
   return (
-    <div className="adm-page">
-      {/* =====================================================================
-          ADMIN TOP BAR
-         ===================================================================== */}
-      <header className="adm-header">
-        <div className="adm-topbar">
-          <Link to="/" className="adm-back-btn">
-            ⬅️ মূল ওয়েবসাইটে ফিরে যান
-          </Link>
+    <div className="adm-shell ml-page-enter">
+      {/* Slim Sticky Frosted Topbar (Brand + Segmented 3-Tab Pill + Actions in 1 Bar) */}
+      <header className="adm-nav">
+        <div className="adm-nav__inner">
+          <div className="adm-nav__brand">
+            <span className="adm-nav__mark" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none">
+                <path
+                  d="M12 3 4 7.6v8.8L12 21l8-4.6V7.6L12 3Z"
+                  stroke="currentColor"
+                  strokeWidth="1.9"
+                  strokeLinejoin="round"
+                />
+                <path d="M12 12 20 7.6M12 12 4 7.6M12 12v9" stroke="currentColor" strokeWidth="1.7" />
+              </svg>
+            </span>
+            <div className="adm-nav__brand-text">
+              <strong>{building.name}</strong>
+              <span>অ্যাডমিন কনসোল</span>
+            </div>
+          </div>
 
-          <h1 className="adm-topbar__title">
-            🏢 আমাদের বিল্ডিং ড্যাশবোর্ড — {building.name}
-          </h1>
+          <nav className="adm-nav__tabs" role="tablist" aria-label="অ্যাডমিন প্যানেল ট্যাবসমূহ">
+            {ADMIN_TABS.map(({ id, labelBn, Icon }) => {
+              const isActive = activeTab === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  className={`adm-nav__tab ${isActive ? 'adm-nav__tab--active' : ''}`}
+                  onClick={() => setActiveTab(id)}
+                >
+                  <Icon size={14} />
+                  <span>{labelBn}</span>
+                </button>
+              );
+            })}
+          </nav>
 
-          <button
-            type="button"
-            className="adm-logout-btn"
-            onClick={handleLogout}
-          >
-            🚪 লগআউট
-          </button>
+          <div className="adm-nav__actions">
+            <Link to="/" className="adm-ghost-btn" title="পাবলিক ওয়েবসাইট দেখুন">
+              <span>ওয়েবসাইট</span>
+              <ArrowUpRightIcon size={12} />
+            </Link>
+
+            <button
+              type="button"
+              className="adm-ghost-btn adm-ghost-btn--danger"
+              onClick={handleLogout}
+              title="লগআউট করুন"
+            >
+              <LogoutIcon size={13} />
+              <span className="adm-hide-xs">লগআউট</span>
+            </button>
+          </div>
         </div>
-
-        {/* ===================================================================
-            3 GIANT TOP TABS
-           =================================================================== */}
-        <nav className="adm-tabs" role="tablist" aria-label="অ্যাডমিন প্যানেল ট্যাবসমূহ">
-          {ADMIN_TABS.map((tab) => {
-            const isActive = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={isActive}
-                className={`adm-tab-btn ${isActive ? 'adm-tab-btn--active' : ''}`}
-                onClick={() => setActiveTab(tab.id)}
-              >
-                <span className="adm-tab-btn__desktop">{tab.labelBn}</span>
-                <span className="adm-tab-btn__mobile" aria-hidden="true">
-                  <span className="adm-tab-btn__m-icon">{tab.icon}</span>
-                  <span className="adm-tab-btn__m-text">{tab.shortLabelBn}</span>
-                </span>
-              </button>
-            );
-          })}
-        </nav>
       </header>
 
-      {/* =====================================================================
-          TAB CONTENT AREA
-         ===================================================================== */}
-      <main className="adm-main">
+      <main className="adm-workspace" key={activeTab}>
         {activeTab === 'ledger' && (
           <RentLedgerTab onSwitchToToLetTab={handleJumpToToLet} />
         )}
