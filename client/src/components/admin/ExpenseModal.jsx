@@ -1,10 +1,12 @@
 import { useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   formatTaka,
   formatYearMonthBn,
   toBanglaDigits,
   toAsciiDigits,
 } from '../../lib/bangla.js';
+import { CloseIcon, CheckIcon } from '../common/Icons.jsx';
 
 function parseAmountStr(val) {
   const digits = toAsciiDigits(val).replace(/\D/g, '');
@@ -12,7 +14,7 @@ function parseAmountStr(val) {
 }
 
 /**
- * Elderly-friendly "💸 মাসের খরচ পরিবর্তন করুন" Modal (centered on desktop, bottom sheet on mobile).
+ * Compact Portal-Anchored Monthly Building Expense Modal.
  */
 export default function ExpenseModal({
   monthKey,
@@ -83,7 +85,7 @@ export default function ExpenseModal({
     onClose();
   };
 
-  return (
+  const modalNode = (
     <div
       className="adm-modal-backdrop"
       role="dialog"
@@ -91,87 +93,67 @@ export default function ExpenseModal({
       aria-labelledby="expense-modal-title"
       onClick={onClose}
     >
-      <div
-        className="adm-puthi-card adm-modal adm-expense-modal"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="adm-modal__sheet-handle" aria-hidden="true" />
-
-        <div className="adm-modal__header">
+      <div className="adm-modal" onClick={(e) => e.stopPropagation()}>
+        <div className="adm-modal__handle" aria-hidden="true" />
+        <div className="adm-modal__head">
           <div>
-            <span className="adm-modal__floor-tag">
-              📅 {formatYearMonthBn(monthKey)} — ভবনের মাসিক খরচ
+            <span className="adm-modal__kicker">
+              {formatYearMonthBn(monthKey)} · ভবনের মাসিক খরচ
             </span>
             <h2 id="expense-modal-title" className="adm-modal__title">
-              💸 এই মাসের খরচ পরিবর্তন করুন
+              মাসের খরচ আপডেট করুন
             </h2>
           </div>
-
           <button
             type="button"
-            className="adm-modal__close"
+            className="adm-icon-close"
             onClick={onClose}
             aria-label="বন্ধ করুন"
           >
-            ✕ বন্ধ
+            <CloseIcon size={15} />
           </button>
         </div>
 
         <form onSubmit={handleSubmit} className="adm-modal__form">
-          <div className="adm-expense-form-grid">
-            {/* 1. কেয়ারটেকারের খরচ */}
-            <div className="adm-expense-field">
-              <label htmlFor="exp-caretaker" className="adm-expense-field__label">
-                👷 কেয়ারটেকারের খরচ (৳)
-              </label>
+          <div className="adm-form-2col">
+            <div className="adm-field">
+              <label htmlFor="exp-caretaker" className="adm-label">কেয়ারটেকার (৳)</label>
               <input
                 id="exp-caretaker"
                 type="text"
                 inputMode="numeric"
                 value={toBanglaDigits(caretakerStr)}
                 onChange={(e) => handleFixedBillChange('caretaker', e.target.value)}
-                className="adm-expense-input"
-                placeholder="১২২০০"
+                className="adm-input"
               />
             </div>
 
-            {/* 2. আমাদের কারেন্ট বিল */}
-            <div className="adm-expense-field">
-              <label htmlFor="exp-electricity" className="adm-expense-field__label">
-                ⚡ আমাদের কারেন্ট বিল (৳)
-              </label>
+            <div className="adm-field">
+              <label htmlFor="exp-electricity" className="adm-label">কারেন্ট বিল (৳)</label>
               <input
                 id="exp-electricity"
                 type="text"
                 inputMode="numeric"
                 value={toBanglaDigits(electricityStr)}
                 onChange={(e) => handleFixedBillChange('electricity', e.target.value)}
-                className="adm-expense-input"
-                placeholder="৩০০০"
+                className="adm-input"
               />
             </div>
 
-            {/* 3. গ্যাস বিল */}
-            <div className="adm-expense-field">
-              <label htmlFor="exp-gas" className="adm-expense-field__label">
-                🔥 গ্যাস বিল (৳)
-              </label>
+            <div className="adm-field">
+              <label htmlFor="exp-gas" className="adm-label">গ্যাস বিল (৳)</label>
               <input
                 id="exp-gas"
                 type="text"
                 inputMode="numeric"
                 value={toBanglaDigits(gasStr)}
                 onChange={(e) => handleFixedBillChange('gas', e.target.value)}
-                className="adm-expense-input"
-                placeholder="৫৪০০"
+                className="adm-input"
               />
             </div>
 
-            {/* 4. আনুষঙ্গিক খরচ */}
-            <div className="adm-expense-field">
-              <label htmlFor="exp-misc" className="adm-expense-field__label">
-                🛠️ আনুষঙ্গিক খরচ (৳)
-              </label>
+            <div className="adm-field">
+              <label htmlFor="exp-misc" className="adm-label">আনুষঙ্গিক খরচ (৳)</label>
               <input
                 id="exp-misc"
                 type="text"
@@ -180,37 +162,29 @@ export default function ExpenseModal({
                 onChange={(e) =>
                   setMiscStr(toAsciiDigits(e.target.value).replace(/\D/g, ''))
                 }
-                className="adm-expense-input"
-                placeholder="০"
+                className="adm-input"
               />
             </div>
           </div>
 
-          {/* Optional 1-line Misc Expense Note */}
-          <div className="adm-expense-field">
-            <label htmlFor="exp-misc-note" className="adm-expense-field__label">
-              📝 আনুষঙ্গিক খরচের বিবরণ (ঐচ্ছিক, যেমন: মটর মেরামত)
-            </label>
+          <div className="adm-field">
+            <label htmlFor="exp-misc-note" className="adm-label">আনুষঙ্গিক বিবরণ (ঐচ্ছিক)</label>
             <input
               id="exp-misc-note"
               type="text"
               value={miscNote}
               onChange={(e) => setMiscNote(e.target.value)}
-              className="adm-expense-note-input"
-              placeholder="যেমন: পানির মটর মেরামত বা সিঁড়ির লাইট পরিবর্তন"
+              className="adm-input"
+              placeholder="যেমন: মটর মেরামত বা সিঁড়ির লাইট"
             />
           </div>
 
-          {/* Live Auto-Calculated Total Preview */}
-          <div className="adm-expense-total-preview" aria-live="polite">
-            <span className="adm-expense-total-preview__lbl">এই মাসের মোট খরচ:</span>
-            <strong className="adm-expense-total-preview__amt">
-              {formatTaka(totalPreview)}
-            </strong>
+          <div className="adm-total-bar">
+            <span>এই মাসের মোট খরচ</span>
+            <strong>{formatTaka(totalPreview)}</strong>
           </div>
 
-          {/* Carry-forward Recurring Defaults Checkbox */}
-          <label className="adm-expense-default-check">
+          <label className="adm-check-row">
             <input
               type="checkbox"
               checked={updateDefaults}
@@ -219,17 +193,17 @@ export default function ExpenseModal({
                 setUpdateDefaults(e.target.checked);
               }}
             />
-            <span>
-              ✅ কেয়ারটেকার, কারেন্ট ও গ্যাস বিলের নতুন হিসাব পরবর্তী মাসগুলোর জন্যও স্থায়ীভাবে সেভ রাখুন
-            </span>
+            <span>পরবর্তী মাসগুলোর জন্য স্থায়ী বিল হিসেবেও সেভ রাখুন</span>
           </label>
 
-          {/* Giant Leaf Green Save Button */}
-          <button type="submit" className="adm-save-btn">
-            💾 খরচের হিসাব সেভ করুন
+          <button type="submit" className="adm-btn adm-btn--gold adm-btn--full">
+            <CheckIcon size={14} />
+            <span>খরচের হিসাব সেভ করুন</span>
           </button>
         </form>
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalNode, document.body) : modalNode;
 }

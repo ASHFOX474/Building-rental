@@ -1,13 +1,20 @@
 import { useState } from 'react';
-import { formatTaka, toBanglaDigits, toAsciiDigits } from '../../lib/bangla.js';
+import { createPortal } from 'react-dom';
+import {
+  formatTaka,
+  toBanglaDigits,
+  toAsciiDigits,
+  getCurrentYearMonth,
+  getTodayIsoDate,
+} from '../../lib/bangla.js';
+import { CloseIcon, CheckIcon, TrashIcon } from '../common/Icons.jsx';
 
 const PAYMENT_METHODS = [
-  { id: 'Cash', icon: '💵', labelBn: 'নগদ ক্যাশ (Cash)' },
-  { id: 'bKash', icon: '📱', labelBn: 'বিকাশ / নগদ (bKash/Nagad)' },
-  { id: 'Bank', icon: '🏦', labelBn: 'ব্যাংক (Bank)' },
+  { id: 'Cash', labelBn: 'নগদ ক্যাশ' },
+  { id: 'bKash', labelBn: 'বিকাশ / নগদ' },
+  { id: 'Bank', labelBn: 'ব্যাংক' },
 ];
 
-/** Helper to check if an ISO date 'YYYY-MM-DD' is on or before the 10th of the month. */
 function isDateOnOrBefore10th(isoDate) {
   if (!isoDate) return true;
   const parts = String(isoDate).split('-').map(Number);
@@ -16,22 +23,22 @@ function isDateOnOrBefore10th(isoDate) {
 }
 
 /**
- * Elderly-friendly "ভাড়া জমা নিন" (Payment Entry / Edit Modal).
+ * Compact Portal-Anchored Rent Payment Modal (Desktop Dialog / Mobile Bottom Sheet).
  */
 export default function PaymentModal({
   unit,
   floorNameBn,
   monthKey,
   existingRecord,
-  mode = 'new', // 'new' | 'collect-rest' | 'edit'
+  mode = 'new',
   onSave,
   onClear,
   onClose,
 }) {
   const expectedRent = Number(unit.rent) || 12000;
-  const defaultToday = `${monthKey}-10`;
+  const defaultToday =
+    monthKey === getCurrentYearMonth() ? getTodayIsoDate() : `${monthKey}-10`;
 
-  // Initial state derived from existing record or sensible defaults
   const initialMethod = existingRecord?.method || 'Cash';
   const initialIsPartial =
     mode === 'edit' &&
@@ -43,7 +50,7 @@ export default function PaymentModal({
   const [partialAmountStr, setPartialAmountStr] = useState(
     existingRecord && existingRecord.paidAmount < expectedRent
       ? String(existingRecord.paidAmount)
-      : String(Math.round(expectedRent * 0.65 / 500) * 500)
+      : String(Math.round((expectedRent * 0.65) / 500) * 500)
   );
   const [paymentDate, setPaymentDate] = useState(
     existingRecord?.paymentDate || defaultToday
@@ -63,7 +70,6 @@ export default function PaymentModal({
   const finalPaidAmount = paymentType === 'full' ? expectedRent : numericPartial;
   const remainingDue = Math.max(0, expectedRent - finalPaidAmount);
 
-  // Preset partial chips tailored to the unit's monthly rent
   const presetAmounts =
     expectedRent >= 14000
       ? [5000, 8000, 10000, 12000]
@@ -97,7 +103,7 @@ export default function PaymentModal({
   const previouslyPaid = existingRecord?.paidAmount || 0;
   const previousDue = Math.max(0, expectedRent - previouslyPaid);
 
-  return (
+  const modalNode = (
     <div
       className="adm-modal-backdrop"
       role="dialog"
@@ -105,246 +111,196 @@ export default function PaymentModal({
       aria-labelledby="payment-modal-title"
       onClick={onClose}
     >
-      <div
-        className="adm-puthi-card adm-modal"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="adm-modal__sheet-handle" aria-hidden="true" />
-        <div className="adm-modal__header">
+      <div className="adm-modal" onClick={(e) => e.stopPropagation()}>
+        <div className="adm-modal__handle" aria-hidden="true" />
+        <div className="adm-modal__head">
           <div>
-            <span className="adm-modal__floor-tag">
-              ইউনিট {unit.id} ({floorNameBn}) • মাসিক ভাড়া: {formatTaka(expectedRent)}
+            <span className="adm-modal__kicker">
+              ইউনিট {unit.id} ({floorNameBn}) · ভাড়া {formatTaka(expectedRent)}
             </span>
             <h2 id="payment-modal-title" className="adm-modal__title">
-              ইউনিট {unit.id} ({unit.renterNameBn || 'ভাড়াটিয়া'}) — ভাড়া জমা নিন
+              {unit.renterNameBn || 'ভাড়াটিয়া'} — ভাড়া এন্ট্রি
             </h2>
           </div>
-
           <button
             type="button"
-            className="adm-modal__close"
+            className="adm-icon-close"
             onClick={onClose}
             aria-label="বন্ধ করুন"
           >
-            ✕ বন্ধ
+            <CloseIcon size={15} />
           </button>
         </div>
 
         {mode === 'collect-rest' && previouslyPaid > 0 && (
-          <div className="adm-modal__rest-banner">
-            পূর্বে জমা হয়েছে: <strong>{formatTaka(previouslyPaid)}</strong> | এখনো বাকি ছিল:{' '}
+          <div className="adm-alert-strip adm-alert-strip--amber">
+            পূর্বে জমা: <strong>{formatTaka(previouslyPaid)}</strong> · বাকি ছিল:{' '}
             <strong>{formatTaka(previousDue)}</strong>
           </div>
         )}
 
         <form onSubmit={handleSubmit} className="adm-modal__form">
-          {/* প্রশ্ন ১: কীভাবে টাকা দিয়েছেন? */}
-          <fieldset className="adm-fieldset">
-            <legend className="adm-fieldset__legend">
-              ১. কীভাবে টাকা দিয়েছেন?
-            </legend>
-            <div className="adm-method-grid">
-              {PAYMENT_METHODS.map((m) => {
-                const active = method === m.id;
-                return (
-                  <button
-                    key={m.id}
-                    type="button"
-                    className={`adm-method-card ${
-                      active ? 'adm-method-card--active' : ''
-                    }`}
-                    onClick={() => setMethod(m.id)}
-                    aria-pressed={active}
-                  >
-                    <span className="adm-method-card__icon" aria-hidden="true">
-                      {m.icon}
-                    </span>
-                    <span className="adm-method-card__label">{m.labelBn}</span>
-                  </button>
-                );
-              })}
+          {/* 1. Payment Method Segmented Pills */}
+          <div className="adm-field">
+            <label className="adm-label">পেমেন্ট মাধ্যম</label>
+            <div className="adm-seg-grid adm-seg-grid--3">
+              {PAYMENT_METHODS.map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  className={`adm-seg-btn ${method === m.id ? 'adm-seg-btn--active' : ''}`}
+                  onClick={() => setMethod(m.id)}
+                >
+                  {m.labelBn}
+                </button>
+              ))}
             </div>
-          </fieldset>
+          </div>
 
-          {/* প্রশ্ন ২: কত টাকা দিয়েছেন? */}
-          <fieldset className="adm-fieldset">
-            <legend className="adm-fieldset__legend">
-              ২. কত টাকা দিয়েছেন?
-            </legend>
-            <div className="adm-amount-radios">
+          {/* 2. Full vs Partial */}
+          <div className="adm-field">
+            <label className="adm-label">জমার ধরন</label>
+            <div className="adm-seg-grid adm-seg-grid--2">
               <button
                 type="button"
-                className={`adm-radio-card ${
-                  paymentType === 'full' ? 'adm-radio-card--active-green' : ''
-                }`}
+                className={`adm-seg-btn ${paymentType === 'full' ? 'adm-seg-btn--jade' : ''}`}
                 onClick={() => setPaymentType('full')}
-                aria-pressed={paymentType === 'full'}
               >
-                <span className="adm-radio-card__check">
-                  {paymentType === 'full' ? '🔘' : '⚪'}
-                </span>
-                <span>
-                  {mode === 'collect-rest' && previouslyPaid > 0
-                    ? `✅ বাকি ${formatTaka(previousDue)} সহ পুরো ভাড়া পরিশোধ (${formatTaka(
-                        expectedRent
-                      )})`
-                    : `✅ পুরো টাকা দিয়েছেন (${formatTaka(expectedRent)})`}
-                </span>
+                পুরো ভাড়া ({formatTaka(expectedRent)})
               </button>
-
               <button
                 type="button"
-                className={`adm-radio-card ${
-                  paymentType === 'partial' ? 'adm-radio-card--active-amber' : ''
-                }`}
+                className={`adm-seg-btn ${paymentType === 'partial' ? 'adm-seg-btn--amber' : ''}`}
                 onClick={() => setPaymentType('partial')}
-                aria-pressed={paymentType === 'partial'}
               >
-                <span className="adm-radio-card__check">
-                  {paymentType === 'partial' ? '🔘' : '⚪'}
-                </span>
-                <span>🟠 আংশিক টাকা দিয়েছেন (কিছু টাকা বাকি থাকবে)</span>
+                আংশিক জমা
               </button>
             </div>
 
             {paymentType === 'partial' && (
-              <div className="adm-partial-box">
-                <label htmlFor="partial-amount-input" className="adm-partial-box__label">
-                  জমা দেওয়া মোট টাকার পরিমাণ (৳):
-                </label>
-                <input
-                  id="partial-amount-input"
-                  type="text"
-                  inputMode="numeric"
-                  value={toBanglaDigits(partialAmountStr)}
-                  onChange={(e) =>
-                    setPartialAmountStr(toAsciiDigits(e.target.value).replace(/\D/g, ''))
-                  }
-                  className="adm-partial-box__input"
-                  placeholder="যেমন: ৮০০০"
-                />
-
-                <div className="adm-partial-presets">
-                  <span className="adm-partial-presets__lbl">দ্রুত বেছে নিন:</span>
+              <div className="adm-subpanel">
+                <div className="adm-row-split">
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={toBanglaDigits(partialAmountStr)}
+                    onChange={(e) =>
+                      setPartialAmountStr(toAsciiDigits(e.target.value).replace(/\D/g, ''))
+                    }
+                    className="adm-input"
+                    placeholder="জমা টাকার পরিমাণ"
+                  />
+                  <span className="adm-due-pill">
+                    বাকি: <strong>{formatTaka(remainingDue)}</strong>
+                  </span>
+                </div>
+                <div className="adm-chip-row">
                   {presetAmounts.map((amt) => (
                     <button
                       key={amt}
                       type="button"
-                      className={`adm-preset-chip ${
-                        numericPartial === amt ? 'adm-preset-chip--active' : ''
-                      }`}
+                      className={`adm-mini-chip ${numericPartial === amt ? 'adm-mini-chip--active' : ''}`}
                       onClick={() => setPartialAmountStr(String(amt))}
                     >
                       {formatTaka(amt)}
                     </button>
                   ))}
                 </div>
-
-                <p className="adm-partial-box__due">
-                  🔴 বাকি থাকবে: <strong>{formatTaka(remainingDue)}</strong>
-                </p>
               </div>
             )}
-          </fieldset>
+          </div>
 
-          {/* প্রশ্ন ৩: কোন তারিখে দিয়েছেন? */}
-          <fieldset className="adm-fieldset">
-            <legend className="adm-fieldset__legend">
-              ৩. কোন তারিখে দিয়েছেন?
-            </legend>
-
-            <div className="adm-date-row">
-              <label htmlFor="payment-date-input" className="adm-date-row__label">
-                📅 তারিখ:
-              </label>
+          {/* 3. Date & Punctuality in one compact 2-col row */}
+          <div className="adm-form-2col">
+            <div className="adm-field">
+              <label htmlFor="payment-date-input" className="adm-label">তারিখ</label>
               <input
                 id="payment-date-input"
                 type="date"
                 value={paymentDate}
                 onChange={(e) => handleDateChange(e.target.value)}
-                className="adm-date-row__input"
+                className="adm-input"
               />
             </div>
 
-            <div className="adm-punctuality-grid">
-              <button
-                type="button"
-                className={`adm-punctuality-btn ${
-                  paidOnTime ? 'adm-punctuality-btn--ontime' : ''
-                }`}
-                onClick={() => setPaidOnTime(true)}
-                aria-pressed={paidOnTime}
-              >
-                ✅ সময়মতো (১০ তারিখের মধ্যে)
-              </button>
-              <button
-                type="button"
-                className={`adm-punctuality-btn ${
-                  !paidOnTime ? 'adm-punctuality-btn--late' : ''
-                }`}
-                onClick={() => setPaidOnTime(false)}
-                aria-pressed={!paidOnTime}
-              >
-                ⏰ দেরিতে (১০ তারিখের পরে)
-              </button>
-            </div>
-
-            <div className="adm-note-row">
-              <label htmlFor="payment-note-input" className="adm-note-row__label">
-                📝 নোট (ঐচ্ছিক):
-              </label>
-              <input
-                id="payment-note-input"
-                type="text"
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-                placeholder="যেমন: পরের সপ্তাহে বাকিটা দেবে"
-                className="adm-note-row__input"
-              />
-            </div>
-          </fieldset>
-
-          {/* Primary Save Button */}
-          <button type="submit" className="adm-save-btn">
-            💾 হিসাব খাতায় সেভ করুন
-          </button>
-
-          {/* Optional Reset / Undo Payment if editing an existing payment */}
-          {existingRecord && (
-            <div className="adm-modal__reset-zone">
-              {!confirmClear ? (
+            <div className="adm-field">
+              <label className="adm-label">সময়ানুবর্তিতা</label>
+              <div className="adm-seg-grid adm-seg-grid--2">
                 <button
                   type="button"
-                  className="adm-reset-trigger-btn"
-                  onClick={() => setConfirmClear(true)}
+                  className={`adm-seg-btn ${paidOnTime ? 'adm-seg-btn--jade' : ''}`}
+                  onClick={() => setPaidOnTime(true)}
                 >
-                  🗑️ ভুলবশত জমা হয়ে থাকলে পেমেন্ট মুছে &ldquo;ভাড়া বাকি&rdquo; করুন
+                  সময়মতো
                 </button>
-              ) : (
-                <div className="adm-reset-confirm">
-                  <span>আপনি কি নিশ্চিত এই ফ্ল্যাটের জমার হিসাব মুছে ফেলতে চান?</span>
-                  <div className="adm-reset-confirm__btns">
-                    <button
-                      type="button"
-                      className="adm-reset-confirm__yes"
-                      onClick={handleConfirmDelete}
-                    >
-                      হ্যাঁ, মুছে ফেলুন
-                    </button>
-                    <button
-                      type="button"
-                      className="adm-reset-confirm__no"
-                      onClick={() => setConfirmClear(false)}
-                    >
-                      না, থাকুক
-                    </button>
-                  </div>
-                </div>
-              )}
+                <button
+                  type="button"
+                  className={`adm-seg-btn ${!paidOnTime ? 'adm-seg-btn--amber' : ''}`}
+                  onClick={() => setPaidOnTime(false)}
+                >
+                  দেরিতে
+                </button>
+              </div>
             </div>
-          )}
+          </div>
+
+          <div className="adm-field">
+            <label htmlFor="payment-note-input" className="adm-label">নোট (ঐচ্ছিক)</label>
+            <input
+              id="payment-note-input"
+              type="text"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="যেমন: পরের সপ্তাহে বাকিটা দেবে"
+              className="adm-input"
+            />
+          </div>
+
+          <div className="adm-modal__footer">
+            <button type="submit" className="adm-btn adm-btn--jade adm-btn--full">
+              <CheckIcon size={14} />
+              <span>হিসাব সেভ করুন</span>
+            </button>
+
+            {existingRecord && (
+              <div className="adm-danger-zone">
+                {!confirmClear ? (
+                  <button
+                    type="button"
+                    className="adm-text-danger-btn"
+                    onClick={() => setConfirmClear(true)}
+                  >
+                    <TrashIcon size={12} />
+                    <span>পেমেন্ট মুছে বকেয়া করুন</span>
+                  </button>
+                ) : (
+                  <div className="adm-inline-confirm">
+                    <span>পেমেন্ট মুছে ফেলবেন?</span>
+                    <div>
+                      <button
+                        type="button"
+                        className="adm-btn adm-btn--danger adm-btn--xs"
+                        onClick={handleConfirmDelete}
+                      >
+                        হ্যাঁ, মুছুন
+                      </button>
+                      <button
+                        type="button"
+                        className="adm-btn adm-btn--ghost adm-btn--xs"
+                        onClick={() => setConfirmClear(false)}
+                      >
+                        বাতিল
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         </form>
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalNode, document.body) : modalNode;
 }
