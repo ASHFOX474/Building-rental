@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { useBuilding, getBanglaFloorOrdinal } from '../../context/BuildingContext.jsx';
 import { isUnitAvailable } from '../floormap/UnitStatusElements.jsx';
 import {
@@ -7,9 +8,27 @@ import {
   toAsciiDigits,
   formatPhoneBn,
 } from '../../lib/bangla.js';
+import {
+  UsersIcon,
+  FloorPlanIcon,
+  SlidersIcon,
+  ChevronDownIcon,
+  SearchIcon,
+  EditIcon,
+  PlusIcon,
+  TrashIcon,
+  EyeIcon,
+  EyeOffIcon,
+  DownloadIcon,
+  UploadIcon,
+  RefreshIcon,
+  CloseIcon,
+  CheckIcon,
+  ArrowRightIcon,
+} from '../common/Icons.jsx';
 
 /**
- * Modal for editing a tenant unit's details (or the Owner unit B1's display label).
+ * Compact Portal-Anchored Unit & Tenant Edit Modal.
  */
 function UnitEditModal({ unit, floorNameBn, onSave, onClose }) {
   const isOwner = unit.status === 'owner';
@@ -35,7 +54,6 @@ function UnitEditModal({ unit, floorNameBn, onSave, onClose }) {
     setRent(Number(ascii) || 0);
   };
 
-  // 1-Tap Move-Out Reset: clears tenant name & phone, marks unit as Available (To-Let)
   const handleMoveOutReset = () => {
     const updated = {
       status: 'available',
@@ -46,7 +64,7 @@ function UnitEditModal({ unit, floorNameBn, onSave, onClose }) {
       availableFrom: unit.availableFrom || 'january',
       availableFromFullBn: unit.availableFromFullBn || 'জানুয়ারি ২০২৭',
     };
-    onSave(unit.id, updated, `🚪 ইউনিট ${unit.id} খালি (টু-লেট) হিসেবে সেট করা হয়েছে!`);
+    onSave(unit.id, updated, `ইউনিট ${unit.id} খালি (টু-লেট) হিসেবে সেট করা হয়েছে`);
     onClose();
   };
 
@@ -59,7 +77,7 @@ function UnitEditModal({ unit, floorNameBn, onSave, onClose }) {
           ownerLabelBn: ownerLabelBn.trim() || 'ইউনিট B1 — বাড়িওয়ালা',
           ownerSubtextBn: ownerSubtextBn.trim() || '(মালিকের নিজস্ব বাসভবন)',
         },
-        `✅ ইউনিট ${unit.id}-এর ডিসপ্লে লেবেল আপডেট হয়েছে!`
+        `ইউনিট ${unit.id}-এর লেবেল আপডেট হয়েছে`
       );
       onClose();
       return;
@@ -77,12 +95,12 @@ function UnitEditModal({ unit, floorNameBn, onSave, onClose }) {
         availableFrom: unit.availableFrom || 'january',
         availableFromFullBn: unit.availableFromFullBn || 'জানুয়ারি ২০২৭',
       },
-      `✅ ইউনিট ${unit.id} (${floorNameBn})-এর তথ্য সফলভাবে সেভ হয়েছে!`
+      `ইউনিট ${unit.id} (${floorNameBn}) সেভ হয়েছে`
     );
     onClose();
   };
 
-  return (
+  const modalNode = (
     <div
       className="adm-modal-backdrop"
       role="dialog"
@@ -90,192 +108,153 @@ function UnitEditModal({ unit, floorNameBn, onSave, onClose }) {
       aria-labelledby="unit-edit-modal-title"
       onClick={onClose}
     >
-      <div
-        className="adm-puthi-card adm-modal"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="adm-modal__header">
+      <div className="adm-modal" onClick={(e) => e.stopPropagation()}>
+        <div className="adm-modal__handle" aria-hidden="true" />
+        <div className="adm-modal__head">
           <div>
-            <span className="adm-modal__floor-tag">
-              ইউনিট {unit.id} • {floorNameBn}
+            <span className="adm-modal__kicker">
+              ইউনিট {unit.id} · {floorNameBn}
             </span>
             <h2 id="unit-edit-modal-title" className="adm-modal__title">
-              ✏️ ইউনিট {unit.id}-এর তথ্য আপডেট করুন
+              ইউনিট {unit.id} তথ্য পরিবর্তন
             </h2>
           </div>
-
-          <button
-            type="button"
-            className="adm-modal__close"
-            onClick={onClose}
-          >
-            ✕ বন্ধ
+          <button type="button" className="adm-icon-close" onClick={onClose}>
+            <CloseIcon size={15} />
           </button>
         </div>
 
         <form onSubmit={handleSubmit} className="adm-modal__form">
           {isOwner ? (
-            <fieldset className="adm-fieldset">
-              <legend className="adm-fieldset__legend">
-                🏠 বাড়িওয়ালা ইউনিটের ডিসপ্লে নাম
-              </legend>
-              <div className="adm-note-row" style={{ marginBottom: 14 }}>
-                <label className="adm-note-row__label">প্রধান শিরোনাম:</label>
+            <>
+              <div className="adm-field">
+                <label className="adm-label">প্রধান শিরোনাম</label>
                 <input
                   type="text"
                   value={ownerLabelBn}
                   onChange={(e) => setOwnerLabelBn(e.target.value)}
-                  className="adm-note-row__input"
+                  className="adm-input"
                 />
               </div>
-              <div className="adm-note-row">
-                <label className="adm-note-row__label">সাব-টেক্সট:</label>
+              <div className="adm-field">
+                <label className="adm-label">সাব-টেক্সট</label>
                 <input
                   type="text"
                   value={ownerSubtextBn}
                   onChange={(e) => setOwnerSubtextBn(e.target.value)}
-                  className="adm-note-row__input"
+                  className="adm-input"
                 />
               </div>
-            </fieldset>
+            </>
           ) : (
             <>
-              {/* Quick 1-Tap Move-Out Button */}
-              <div className="adm-moveout-box">
-                <p className="adm-moveout-box__hint">
-                  ভাড়াটিয়া কি বাসা ছেড়ে চলে গেছেন? নিচের বাটনে চাপলে পুরনো নাম মুছে ফ্ল্যাটটি সাথে সাথে <strong>টু-লেট (ভাড়া হবে)</strong> হয়ে যাবে:
-                </p>
-                <button
-                  type="button"
-                  className="adm-moveout-btn"
-                  onClick={handleMoveOutReset}
-                >
-                  🚪 ভাড়াটিয়া বাসা ছেড়ে দিয়েছেন — ফ্ল্যাট খালি করুন
-                </button>
-              </div>
-
-              {/* ৪. ফ্ল্যাটটি কি এখন খালি (টু-লেট)? */}
-              <fieldset className="adm-fieldset">
-                <legend className="adm-fieldset__legend">
-                  ১. ফ্ল্যাটটির বর্তমান অবস্থা কী?
-                </legend>
-                <div className="adm-punctuality-grid">
+              <div className="adm-field">
+                <label className="adm-label">বর্তমান অবস্থা</label>
+                <div className="adm-seg-grid adm-seg-grid--2">
                   <button
                     type="button"
-                    className={`adm-punctuality-btn ${
-                      !isVacant ? 'adm-punctuality-btn--ontime' : ''
-                    }`}
+                    className={`adm-seg-btn ${!isVacant ? 'adm-seg-btn--active' : ''}`}
                     onClick={() => setIsVacant(false)}
-                    aria-pressed={!isVacant}
                   >
-                    ⚪ ভাড়াটিয়া আছেন
+                    ভাড়াটিয়া আছেন
                   </button>
                   <button
                     type="button"
-                    className={`adm-punctuality-btn ${
-                      isVacant ? 'adm-punctuality-btn--ontime' : ''
-                    }`}
+                    className={`adm-seg-btn ${isVacant ? 'adm-seg-btn--jade' : ''}`}
                     onClick={() => setIsVacant(true)}
-                    aria-pressed={isVacant}
                   >
-                    🟢 খালি / ভাড়া হবে (টু-লেট)
+                    খালি (টু-লেট)
                   </button>
                 </div>
-              </fieldset>
+              </div>
 
-              {/* ১ ও ২. ভাড়াটিয়ার নাম ও মোবাইল নম্বর */}
               {!isVacant && (
-                <fieldset className="adm-fieldset">
-                  <legend className="adm-fieldset__legend">
-                    ২. ভাড়াটিয়ার নাম ও মোবাইল নম্বর
-                  </legend>
-                  <div className="adm-note-row" style={{ marginBottom: 14 }}>
-                    <label
-                      htmlFor="edit-renter-name"
-                      className="adm-note-row__label"
-                    >
-                      👤 ভাড়াটিয়ার নাম (বাংলায় বা ইংরেজিতে):
-                    </label>
+                <div className="adm-form-2col">
+                  <div className="adm-field">
+                    <label htmlFor="edit-renter-name" className="adm-label">ভাড়াটিয়ার নাম</label>
                     <input
                       id="edit-renter-name"
                       type="text"
                       value={renterNameBn}
                       onChange={(e) => setRenterNameBn(e.target.value)}
-                      placeholder="যেমন: জনাব মো. রফিকুল ইসলাম"
-                      className="adm-note-row__input"
+                      placeholder="নাম লিখুন"
+                      className="adm-input"
                     />
                   </div>
 
-                  <div className="adm-note-row">
-                    <label
-                      htmlFor="edit-renter-phone"
-                      className="adm-note-row__label"
-                    >
-                      📞 ভাড়াটিয়ার মোবাইল নম্বর:
-                    </label>
+                  <div className="adm-field">
+                    <label htmlFor="edit-renter-phone" className="adm-label">মোবাইল নম্বর</label>
                     <input
                       id="edit-renter-phone"
                       type="tel"
                       value={toBanglaDigits(renterPhone)}
                       onChange={(e) =>
-                        setRenterPhone(
-                          toAsciiDigits(e.target.value).replace(/\D/g, '')
-                        )
+                        setRenterPhone(toAsciiDigits(e.target.value).replace(/\D/g, ''))
                       }
-                      placeholder="যেমন: ০১৮১৭৪৪৫৫৬৬"
-                      className="adm-note-row__input"
+                      placeholder="০১৮১৫..."
+                      className="adm-input"
                     />
                   </div>
-                </fieldset>
+                </div>
               )}
 
-              {/* ৩. মাসিক ভাড়া (৳) */}
-              <fieldset className="adm-fieldset">
-                <legend className="adm-fieldset__legend">
-                  ৩. নির্ধারিত মাসিক ভাড়া (৳): {formatTaka(rent)}
-                </legend>
-                <div className="adm-rent-stepper">
+              <div className="adm-field">
+                <label className="adm-label">নির্ধারিত মাসিক ভাড়া ({formatTaka(rent)})</label>
+                <div className="adm-stepper">
                   <button
                     type="button"
-                    className="adm-step-btn adm-step-btn--minus"
+                    className="adm-stepper__btn"
                     onClick={() => handleStepRent(-500)}
                   >
-                    ➖ ৫০০
+                    −৫০০
                   </button>
-
                   <input
                     type="text"
                     inputMode="numeric"
                     value={toBanglaDigits(rent)}
                     onChange={(e) => handleRentChange(e.target.value)}
-                    className="adm-rent-stepper__input"
+                    className="adm-stepper__input"
                   />
-
                   <button
                     type="button"
-                    className="adm-step-btn adm-step-btn--plus"
+                    className="adm-stepper__btn"
                     onClick={() => handleStepRent(500)}
                   >
-                    ➕ ৫০০
+                    +৫০০
                   </button>
                 </div>
-              </fieldset>
+              </div>
+
+              {!isVacant && (
+                <button
+                  type="button"
+                  className="adm-btn adm-btn--ghost adm-btn--sm"
+                  onClick={handleMoveOutReset}
+                >
+                  ভাড়াটিয়া বাসা ছেড়ে দিয়েছেন — ফ্ল্যাট খালি করুন
+                </button>
+              )}
             </>
           )}
 
-          <button type="submit" className="adm-save-btn">
-            💾 পরিবর্তন সেভ করুন
+          <button type="submit" className="adm-btn adm-btn--gold adm-btn--full">
+            <CheckIcon size={14} />
+            <span>পরিবর্তন সেভ করুন</span>
           </button>
         </form>
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalNode, document.body) : modalNode;
 }
 
 /**
- * Tab 3: "🏢 ৩. ভবন ও ভাড়াটিয়া সেটিংস"
- * Complete Tenant & Flat Info Manager, Dynamic Story/Floor Visibility Controller,
- * and Contact / PIN / Backup Settings.
+ * Tab 3 — Organized 3-Sub-Tab Building & Tenant Settings Console.
+ * Eliminates scattered 5000px scrolling by organizing into:
+ *  1) ভাড়াটিয়া ও ইউনিট (Dense table + Floor Dropdown + Search)
+ *  2) তলা নিয়ন্ত্রণ (Floor visibility switches + Add story)
+ *  3) ফোন, পিন ও ব্যাকআপ (Compact 3-card grid on one screen)
  */
 export default function BuildingSettingsTab({ onSwitchToToLetTab }) {
   const {
@@ -294,19 +273,21 @@ export default function BuildingSettingsTab({ onSwitchToToLetTab }) {
     resetToDefaults,
   } = useBuilding();
 
+  const [subTab, setSubTab] = useState('units'); // 'units' | 'floors' | 'system'
+  const [floorFilter, setFloorFilter] = useState('all');
+  const [searchQuery, setSearchQuery] = useState('');
   const [toastMsg, setToastMsg] = useState('');
-  const [editingTarget, setEditingTarget] = useState(null); // { unit, floorNameBn }
+  const [editingTarget, setEditingTarget] = useState(null);
   const [showAddStoryModal, setShowAddStoryModal] = useState(false);
   const [confirmRemoveFloorId, setConfirmRemoveFloorId] = useState(null);
   const [confirmResetDemo, setConfirmResetDemo] = useState(false);
   const [restoring, setRestoring] = useState(false);
 
-  // Section 3 local form states
   const [primaryPhone, setPrimaryPhone] = useState(
-    building.contact.phone || '01817526285'
+    building.contact.phone || '01815023898'
   );
   const [secondaryPhone, setSecondaryPhone] = useState(
-    building.contact.phoneSecondary || '01815023898'
+    building.contact.phoneSecondary || '01817526285'
   );
   const [whatsappNum, setWhatsappNum] = useState(
     building.contact.whatsapp || '8801815023898'
@@ -315,9 +296,8 @@ export default function BuildingSettingsTab({ onSwitchToToLetTab }) {
   const [showNewPin, setShowNewPin] = useState(false);
   const [savingPin, setSavingPin] = useState(false);
 
-  // Keep form fields synced when Neon PostgreSQL state hydrates asynchronously
   useEffect(() => {
-    setPrimaryPhone(building.contact.phone || '01817526285');
+    setPrimaryPhone(building.contact.phone || '01815023898');
     setSecondaryPhone(building.contact.phoneSecondary || '');
     setWhatsappNum(building.contact.whatsapp || '8801815023898');
   }, [building.contact.phone, building.contact.phoneSecondary, building.contact.whatsapp]);
@@ -326,18 +306,33 @@ export default function BuildingSettingsTab({ onSwitchToToLetTab }) {
     setToastMsg(msg);
     setTimeout(() => {
       setToastMsg((cur) => (cur === msg ? '' : cur));
-    }, 4000);
+    }, 3600);
   };
 
-  // Floors ordered from highest floor down to 1st floor
   const orderedFloors = floors
     .slice()
     .sort((a, b) => b.floorNumber - a.floorNumber);
 
   const maxFloorNum = orderedFloors[0]?.floorNumber || 5;
   const nextFloorNum = maxFloorNum + 1;
-  const nextFloorLetter = String.fromCharCode(64 + nextFloorNum); // 6 -> 'F'
+  const nextFloorLetter = String.fromCharCode(64 + nextFloorNum);
   const nextFloorNameBn = getBanglaFloorOrdinal(nextFloorNum);
+
+  const allUnitRows = orderedFloors.flatMap((floor) =>
+    floor.units.map((unit) => ({ floor, unit }))
+  );
+
+  const filteredUnitRows = allUnitRows.filter(({ floor, unit }) => {
+    if (floorFilter !== 'all' && floor.id !== floorFilter) return false;
+    const q = searchQuery.trim().toLowerCase();
+    if (q) {
+      const hay = `${unit.id} ${floor.nameBn} ${unit.renterNameBn || ''} ${
+        unit.renterPhone || ''
+      }`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
 
   const handleSaveUnitEdit = (unitId, changes, successMessage) => {
     updateUnit(unitId, changes);
@@ -347,15 +342,13 @@ export default function BuildingSettingsTab({ onSwitchToToLetTab }) {
   const handleConfirmAddStory = () => {
     addNextStory();
     setShowAddStoryModal(false);
-    showToast(
-      `🏢 ভবনে "${nextFloorNameBn} - ফ্লোর ${nextFloorLetter}" (ইউনিট ${nextFloorLetter}1, ${nextFloorLetter}2, ${nextFloorLetter}3) সফলভাবে যোগ হয়েছে!`
-    );
+    showToast(`${nextFloorNameBn} (ফ্লোর ${nextFloorLetter}) যোগ হয়েছে`);
   };
 
   const handleConfirmRemoveFloor = (floor) => {
     removeFloor(floor.id);
     setConfirmRemoveFloorId(null);
-    showToast(`🗑️ "${floor.nameBn} - ফ্লোর ${floor.id}" মুছে ফেলা হয়েছে।`);
+    showToast(`${floor.nameBn} মুছে ফেলা হয়েছে`);
   };
 
   const handleSaveContactNumbers = (e) => {
@@ -365,22 +358,18 @@ export default function BuildingSettingsTab({ onSwitchToToLetTab }) {
     const cleanWa = toAsciiDigits(whatsappNum).replace(/\D/g, '');
 
     updateContactInfo({
-      phone: cleanPrimary || '01817526285',
+      phone: cleanPrimary || '01815023898',
       phoneSecondary: cleanSecondary,
       whatsapp: cleanWa || '8801815023898',
     });
-    showToast('✅ পাবলিক ওয়েবসাইটের যোগাযোগের নম্বর সফলভাবে আপডেট হয়েছে!');
+    showToast('যোগাযোগের নম্বর আপডেট হয়েছে');
   };
 
   const handleSaveNewPin = async (e) => {
     e.preventDefault();
     const cleanPin = toAsciiDigits(newPinInput).trim();
-    if (cleanPin.length < 4) {
-      showToast('❌ গোপন পিন বা পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে।');
-      return;
-    }
-    if (cleanPin.length > 32) {
-      showToast('❌ গোপন পিন বা পাসওয়ার্ড সর্বোচ্চ ৩২ অক্ষরের হতে পারবে।');
+    if (cleanPin.length < 4 || cleanPin.length > 32) {
+      showToast('পিন ৪ থেকে ৩২ অক্ষরের হতে হবে');
       return;
     }
     if (savingPin) return;
@@ -389,7 +378,7 @@ export default function BuildingSettingsTab({ onSwitchToToLetTab }) {
       await setAdminPin(cleanPin);
       setNewPinInput('');
       setShowNewPin(false);
-      showToast('🔑 নতুন গোপন পিন / পাসওয়ার্ড সফলভাবে সেভ হয়েছে!');
+      showToast('নতুন অ্যাডমিন পিন সেভ হয়েছে');
     } catch (error) {
       showToast(error.message);
     } finally {
@@ -412,12 +401,12 @@ export default function BuildingSettingsTab({ onSwitchToToLetTab }) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'moni-lodge-backup-2026-11.json';
+    a.download = 'moni-lodge-backup.json';
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
-    showToast('📥 সকল হিসাব ও তথ্যের ব্যাকআপ ফাইল ডাউনলোড হয়েছে!');
+    showToast('ব্যাকআপ ফাইল ডাউনলোড হয়েছে');
   };
 
   const handleRestoreBackupFile = async (e) => {
@@ -426,15 +415,15 @@ export default function BuildingSettingsTab({ onSwitchToToLetTab }) {
     if (!file || restoring) return;
     setRestoring(true);
     try {
-      if (file.size > 5 * 1024 * 1024) throw new Error('ব্যাকআপ ফাইলটি ৫ এমবির চেয়ে বড়।');
+      if (file.size > 5 * 1024 * 1024) throw new Error('ব্যাকআপ ফাইল ৫ এমবির বেশি');
       const backup = JSON.parse(await file.text());
       if (!Array.isArray(backup?.floors) || !backup.floors.length) {
-        throw new Error('ফাইলটি সঠিক ব্যাকআপ ফাইল নয়।');
+        throw new Error('ফাইলটি সঠিক ব্যাকআপ ফাইল নয়');
       }
       await restoreBackupData(backup);
-      showToast('✅ ব্যাকআপ থেকে তথ্য ফিরিয়ে আনা হয়েছে।');
+      showToast('ব্যাকআপ থেকে তথ্য ফিরিয়ে আনা হয়েছে');
     } catch (error) {
-      showToast(error instanceof SyntaxError ? 'ব্যাকআপ ফাইল পড়তে সমস্যা হয়েছে।' : error.message);
+      showToast(error instanceof SyntaxError ? 'ব্যাকআপ ফাইল পড়া যায়নি' : error.message);
     } finally {
       setRestoring(false);
     }
@@ -446,7 +435,7 @@ export default function BuildingSettingsTab({ onSwitchToToLetTab }) {
     try {
       await resetToDefaults();
       setConfirmResetDemo(false);
-      showToast('🔄 সকল তথ্য প্রাথমিক ডেমো অবস্থায় রিসেট করা হয়েছে।');
+      showToast('প্রাথমিক ডেমো ডাটা রিসেট হয়েছে');
     } catch (error) {
       showToast(error.message);
     } finally {
@@ -456,487 +445,481 @@ export default function BuildingSettingsTab({ onSwitchToToLetTab }) {
 
   return (
     <div className="adm-settings">
-      {/* Live Toast Banner */}
       {toastMsg && (
         <div className="adm-toast" role="status" aria-live="polite">
           <span>{toastMsg}</span>
-          <button
-            type="button"
-            className="adm-toast__close"
-            onClick={() => setToastMsg('')}
-          >
-            ✕
-          </button>
         </div>
       )}
 
-      {/* =====================================================================
-          SECTION 1: FLOOR-BY-FLOOR TENANT & FLAT INFO MANAGER
-         ===================================================================== */}
-      <section
-        className="adm-puthi-card adm-settings-sec"
-        aria-label="ভাড়াটিয়ার তথ্য ও মাসিক ভাড়া পরিবর্তন"
-      >
-        <div className="adm-puthi-card__inner-rule" aria-hidden="true" />
-        <h2 className="adm-step-title">
-          ১. 👥 ভাড়াটিয়ার তথ্য ও মাসিক ভাড়া পরিবর্তন
-        </h2>
-        <p className="adm-sub-note">
-          নতুন ভাড়াটিয়া উঠলে বা কারো মোবাইল নম্বর ও ভাড়ার পরিমাণ পরিবর্তন হলে এখান থেকে সহজেই আপডেট করুন।
-        </p>
-
-        <div className="adm-settings-floors">
-          {orderedFloors.map((floor) => (
-            <div key={floor.id} className="adm-settings-floor-block">
-              <div className="adm-settings-floor-block__header">
-                <span className="adm-floor-section__badge">
-                  {floor.nameBn} — ফ্লোর {floor.id}
-                </span>
-                {floor.isVisible === false && (
-                  <span className="adm-hidden-floor-chip">
-                    🙈 পাবলিক সাইটে লুকানো আছে
-                  </span>
-                )}
-              </div>
-
-              <div className="adm-settings-unit-grid">
-                {floor.units.map((unit) => {
-                  const isOwner = unit.status === 'owner';
-                  const isVacant = isUnitAvailable(unit);
-
-                  if (isOwner) {
-                    return (
-                      <article
-                        key={unit.id}
-                        className="adm-settings-unit-card adm-settings-unit-card--owner"
-                      >
-                        <div className="adm-settings-unit-card__top">
-                          <span className="adm-unit-tag adm-unit-tag--owner">
-                            ইউনিট {unit.id}
-                          </span>
-                          <span className="adm-settings-status-pill adm-settings-status-pill--owner">
-                            🏠 বাড়িওয়ালা
-                          </span>
-                        </div>
-
-                        <p className="adm-settings-unit-card__owner-text">
-                          🏠 {unit.ownerLabelBn || 'ইউনিট B1 — বাড়িওয়ালা'}{' '}
-                          <small>{unit.ownerSubtextBn || '(মালিকের নিজস্ব বাসভবন)'}</small>
-                        </p>
-
-                        <button
-                          type="button"
-                          className="adm-unit-edit-btn adm-unit-edit-btn--secondary"
-                          onClick={() =>
-                            setEditingTarget({ unit, floorNameBn: floor.nameBn })
-                          }
-                        >
-                          ✏️ লেবেল পরিবর্তন করুন
-                        </button>
-                      </article>
-                    );
-                  }
-
-                  return (
-                    <article
-                      key={unit.id}
-                      className={`adm-settings-unit-card ${
-                        isVacant ? 'adm-settings-unit-card--vacant' : ''
-                      }`}
-                    >
-                      <div className="adm-settings-unit-card__top">
-                        <span
-                          className={`adm-unit-tag ${
-                            isVacant ? 'adm-unit-tag--vacant' : ''
-                          }`}
-                        >
-                          ইউনিট {unit.id}
-                        </span>
-                        <span
-                          className={`adm-settings-status-pill ${
-                            isVacant
-                              ? 'adm-settings-status-pill--vacant'
-                              : 'adm-settings-status-pill--occupied'
-                          }`}
-                        >
-                          {isVacant ? '🟢 ভাড়া হবে (খালি)' : '⚪ ভাড়াটিয়া আছেন'}
-                        </span>
-                      </div>
-
-                      <dl className="adm-settings-unit-dl">
-                        <div>
-                          <dt>ভাড়াটিয়ার নাম:</dt>
-                          <dd>
-                            {isVacant
-                              ? '— (বর্তমানে খালি)'
-                              : unit.renterNameBn || 'নাম দেওয়া হয়নি'}
-                          </dd>
-                        </div>
-                        <div>
-                          <dt>মোবাইল নম্বর:</dt>
-                          <dd>
-                            {isVacant
-                              ? '—'
-                              : unit.renterPhone
-                              ? formatPhoneBn(unit.renterPhone)
-                              : 'নম্বর দেওয়া হয়নি'}
-                          </dd>
-                        </div>
-                        <div>
-                          <dt>নির্ধারিত মাসিক ভাড়া:</dt>
-                          <dd className="adm-settings-unit-dl__rent">
-                            {formatTaka(unit.rent || 12000)}
-                          </dd>
-                        </div>
-                      </dl>
-
-                      <div className="adm-settings-unit-card__actions">
-                        <button
-                          type="button"
-                          className="adm-unit-edit-btn"
-                          onClick={() =>
-                            setEditingTarget({ unit, floorNameBn: floor.nameBn })
-                          }
-                        >
-                          ✏️ তথ্য পরিবর্তন করুন
-                        </button>
-                        {isVacant && onSwitchToToLetTab && (
-                          <button
-                            type="button"
-                            className="adm-unit-edit-btn adm-unit-edit-btn--secondary"
-                            onClick={() => onSwitchToToLetTab(unit.id)}
-                          >
-                            📸 ছবি ও ভিডিও সাজান ➔
-                          </button>
-                        )}
-                      </div>
-                    </article>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      {/* =====================================================================
-          SECTION 2: DYNAMIC BUILDING STORY & FLOOR VISIBILITY MANAGER
-         ===================================================================== */}
-      <section
-        className="adm-puthi-card adm-settings-sec"
-        aria-label="ভবনের তলা নিয়ন্ত্রণ — তলা যোগ বা লুকানো"
-      >
-        <div className="adm-puthi-card__inner-rule" aria-hidden="true" />
-
-        <div className="adm-story-sec-header">
-          <div>
-            <h2 className="adm-step-title">
-              ২. 🏢 ভবনের তলা নিয়ন্ত্রণ — তলা যোগ বা লুকানো
-            </h2>
-            <p className="adm-sub-note">
-              ভবিষ্যতে ভবনে নতুন তলা নির্মিত হলে ১-ক্লিকে যোগ করতে পারবেন, অথবা যেকোনো তলা পাবলিক ওয়েবসাইট থেকে লুকিয়ে রাখতে পারবেন।
-            </p>
-          </div>
+      {/* Organized 3-Section Sub-Navigation Bar */}
+      <div className="adm-subnav-bar">
+        <div className="adm-filter-seg" role="tablist" aria-label="সেটিংস বিভাগ">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subTab === 'units'}
+            className={`adm-fseg-btn ${subTab === 'units' ? 'adm-fseg-btn--active' : ''}`}
+            onClick={() => setSubTab('units')}
+          >
+            <UsersIcon size={13} />
+            <span>ভাড়াটিয়া ও ইউনিট ({toBanglaDigits(allUnitRows.length)})</span>
+          </button>
 
           <button
             type="button"
-            className="adm-add-story-btn"
-            onClick={() => setShowAddStoryModal(true)}
+            role="tab"
+            aria-selected={subTab === 'floors'}
+            className={`adm-fseg-btn ${subTab === 'floors' ? 'adm-fseg-btn--active' : ''}`}
+            onClick={() => setSubTab('floors')}
           >
-            ➕ ভবনে নতুন তলা যোগ করুন (যেমন: {nextFloorNameBn} - ফ্লোর {nextFloorLetter})
+            <FloorPlanIcon size={13} />
+            <span>তলা নিয়ন্ত্রণ ({toBanglaDigits(orderedFloors.length)})</span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subTab === 'system'}
+            className={`adm-fseg-btn ${subTab === 'system' ? 'adm-fseg-btn--active' : ''}`}
+            onClick={() => setSubTab('system')}
+          >
+            <SlidersIcon size={13} />
+            <span>ফোন, পিন ও ব্যাকআপ</span>
           </button>
         </div>
 
-        {/* Add Story Confirmation Modal */}
-        {showAddStoryModal && (
-          <div
-            className="adm-modal-backdrop"
-            role="dialog"
-            aria-modal="true"
-            onClick={() => setShowAddStoryModal(false)}
-          >
-            <div
-              className="adm-puthi-card adm-modal"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <h3 className="adm-modal__title">
-                🏢 নতুন তলা যোগ করুন: {nextFloorNameBn} (ফ্লোর {nextFloorLetter})
-              </h3>
-              <p style={{ fontSize: 19, margin: '12px 0 20px' }}>
-                আপনি কি ভবনের ছাদের নিচে নতুন <strong>{nextFloorNameBn} (ফ্লোর {nextFloorLetter})</strong> যোগ করতে চান? এতে স্বয়ংক্রিয়ভাবে ৩টি ইউনিট (<strong>{nextFloorLetter}1, {nextFloorLetter}2, {nextFloorLetter}3</strong>) এবং ফ্লোর ম্যাপ তৈরি হয়ে যাবে।
-              </p>
-              <div className="adm-sec-delete-confirm__btns">
-                <button
-                  type="button"
-                  className="adm-save-btn"
-                  style={{ width: 'auto', padding: '12px 28px' }}
-                  onClick={handleConfirmAddStory}
-                >
-                  ✅ হ্যাঁ, {nextFloorNameBn} যোগ করুন
-                </button>
-                <button
-                  type="button"
-                  className="adm-reset-confirm__no"
-                  onClick={() => setShowAddStoryModal(false)}
-                >
-                  না, বাতিল করুন
-                </button>
-              </div>
+        {subTab === 'units' && (
+          <div className="adm-toolbar__right">
+            <div className="adm-select-wrap">
+              <select
+                value={floorFilter}
+                onChange={(e) => setFloorFilter(e.target.value)}
+                aria-label="তলা ফিল্টার"
+                className="adm-select"
+              >
+                <option value="all">সব তলা</option>
+                {orderedFloors.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.nameBn} (ফ্লোর {f.id})
+                  </option>
+                ))}
+              </select>
+              <ChevronDownIcon size={12} className="adm-select-chevron" />
+            </div>
+
+            <div className="adm-search-box">
+              <SearchIcon size={13} className="adm-search-box__icon" />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="ইউনিট বা ভাড়াটিয়া খুঁজুন..."
+                className="adm-search-box__input"
+              />
             </div>
           </div>
         )}
+      </div>
 
-        {/* Per-Floor Visibility & Remove Controls */}
-        <div className="adm-floor-visibility-list">
-          {orderedFloors.map((floor, idx) => {
-            const isPubliclyVisible = floor.isVisible !== false;
-            const isExtraAddedFloor = floor.floorNumber > 5 && idx === 0;
-            const isConfirmingRemove = confirmRemoveFloorId === floor.id;
+      {/* =====================================================================
+          SUB-TAB 1: DENSE SINGLE-SCREEN TENANT & UNIT DIRECTORY
+         ===================================================================== */}
+      {subTab === 'units' && (
+        <section className="adm-panel adm-table-panel adm-fade-panel">
+          <div className="adm-ledger-head" aria-hidden="true">
+            <span>ইউনিট</span>
+            <span>ভাড়াটিয়ার নাম</span>
+            <span>মোবাইল নম্বর</span>
+            <span>মাসিক ভাড়া ও স্ট্যাটাস</span>
+            <span className="adm-align-right">অ্যাকশন</span>
+          </div>
 
-            return (
-              <div key={floor.id} className="adm-floor-vis-row">
-                <div className="adm-floor-vis-row__info">
-                  <span className="adm-floor-vis-row__title">
-                    {floor.nameBn} — ফ্লোর {floor.id}
-                  </span>
-                  <span className="adm-floor-vis-row__units">
-                    ইউনিটসমূহ: {floor.units.map((u) => u.id).join(', ')}
-                  </span>
-                </div>
+          <div className="adm-ledger-rows">
+            {filteredUnitRows.map(({ floor, unit }) => {
+              const isOwner = unit.status === 'owner';
+              const isVacant = isUnitAvailable(unit);
 
-                <div className="adm-floor-vis-row__actions">
-                  <button
-                    type="button"
-                    className={`adm-vis-toggle-btn ${
-                      isPubliclyVisible
-                        ? 'adm-vis-toggle-btn--shown'
-                        : 'adm-vis-toggle-btn--hidden'
-                    }`}
-                    onClick={() => {
-                      toggleFloorVisibility(floor.id);
-                      showToast(
-                        isPubliclyVisible
-                          ? `🙈 "${floor.nameBn}" পাবলিক ওয়েবসাইট থেকে লুকানো হয়েছে (অ্যাডমিনে সব হিসাব অক্ষত আছে)।`
-                          : `👁️ "${floor.nameBn}" আবার পাবলিক ওয়েবসাইটে দেখানো হচ্ছে!`
-                      );
-                    }}
-                  >
-                    {isPubliclyVisible
-                      ? '👁️ পাবলিক ওয়েবসাইটে দেখানো হচ্ছে'
-                      : '🙈 পাবলিক ওয়েবসাইটে লুকানো আছে'}
-                  </button>
-
-                  {isExtraAddedFloor && (
-                    <button
-                      type="button"
-                      className="adm-sec-ctrl-btn adm-sec-ctrl-btn--delete"
-                      onClick={() => setConfirmRemoveFloorId(floor.id)}
+              return (
+                <div key={unit.id} className="adm-lrow">
+                  <div className="adm-lrow__unit">
+                    <span
+                      className={`adm-code-badge ${
+                        isVacant
+                          ? 'adm-code-badge--gold'
+                          : isOwner
+                          ? 'adm-code-badge--muted'
+                          : ''
+                      }`}
                     >
-                      🗑️ এই তলাটি মুছে ফেলুন
-                    </button>
-                  )}
-                </div>
+                      {unit.id}
+                    </span>
+                    <small>{floor.nameBn}</small>
+                  </div>
 
-                {isConfirmingRemove && (
-                  <div className="adm-sec-delete-confirm" style={{ width: '100%', marginTop: 10 }}>
-                    <p>
-                      ⚠️ আপনি কি নিশ্চিত <strong>{floor.nameBn} (ফ্লোর {floor.id})</strong> মুছে ফেলতে চান?
-                    </p>
-                    <div className="adm-sec-delete-confirm__btns">
+                  <div className="adm-lrow__tenant">
+                    <strong>
+                      {isOwner
+                        ? unit.ownerLabelBn || 'বাড়িওয়ালা'
+                        : isVacant
+                        ? '— খালি ফ্ল্যাট'
+                        : unit.renterNameBn || 'নাম দেওয়া হয়নি'}
+                    </strong>
+                    {floor.isVisible === false && <small>পাবলিক সাইটে লুকানো তলা</small>}
+                  </div>
+
+                  <div className="adm-lrow__rent">
+                    {isOwner || isVacant
+                      ? '—'
+                      : unit.renterPhone
+                      ? formatPhoneBn(unit.renterPhone)
+                      : '—'}
+                  </div>
+
+                  <div className="adm-lrow__status">
+                    {isOwner ? (
+                      <span className="adm-status-chip adm-status-chip--muted">নিজস্ব ইউনিট</span>
+                    ) : (
+                      <>
+                        <strong>{formatTaka(unit.rent || 12000)}</strong>
+                        <span
+                          className={`adm-status-chip ${
+                            isVacant ? 'adm-status-chip--jade' : 'adm-status-chip--muted'
+                          }`}
+                        >
+                          {isVacant ? 'টু-লেট খোলা' : 'ভাড়াটিয়া আছেন'}
+                        </span>
+                      </>
+                    )}
+                  </div>
+
+                  <div className="adm-lrow__action">
+                    <div className="adm-action-pair">
+                      {isVacant && onSwitchToToLetTab && (
+                        <button
+                          type="button"
+                          className="adm-btn adm-btn--ghost adm-btn--xs"
+                          onClick={() => onSwitchToToLetTab(unit.id)}
+                        >
+                          <span>মিডিয়া</span>
+                          <ArrowRightIcon size={11} />
+                        </button>
+                      )}
                       <button
                         type="button"
-                        className="adm-reset-confirm__yes"
-                        onClick={() => handleConfirmRemoveFloor(floor)}
+                        className="adm-btn adm-btn--gold adm-btn--xs"
+                        onClick={() => setEditingTarget({ unit, floorNameBn: floor.nameBn })}
                       >
-                        হ্যাঁ, মুছে ফেলুন
-                      </button>
-                      <button
-                        type="button"
-                        className="adm-reset-confirm__no"
-                        onClick={() => setConfirmRemoveFloorId(null)}
-                      >
-                        না, থাকুক
+                        <EditIcon size={11} />
+                        <span>এডিট</span>
                       </button>
                     </div>
                   </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      </section>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* =====================================================================
-          SECTION 3: CONTACT NUMBERS, ADMIN PIN & DATA BACKUP
+          SUB-TAB 2: BUILDING FLOORS & PUBLIC VISIBILITY MANAGER
          ===================================================================== */}
-      <section
-        className="adm-puthi-card adm-settings-sec"
-        aria-label="যোগাযোগ নম্বর, গোপন পিন ও হিসাব ব্যাকআপ"
-      >
-        <div className="adm-puthi-card__inner-rule" aria-hidden="true" />
-        <h2 className="adm-step-title">
-          ৩. ⚙️ যোগাযোগ নম্বর, গোপন পিন ও হিসাব ব্যাকআপ
-        </h2>
+      {subTab === 'floors' && (
+        <section className="adm-panel adm-fade-panel">
+          <div className="adm-rooms-top">
+            <div>
+              <h2 className="adm-panel-title">ভবনের তলা ও পাবলিক দৃশ্যমানতা</h2>
+              <p className="adm-panel-sub">
+                নতুন তলা যোগ করুন অথবা যেকোনো তলা পাবলিক ওয়েবসাইটে দেখানো/লুকানো নিয়ন্ত্রণ করুন
+              </p>
+            </div>
+            <button
+              type="button"
+              className="adm-btn adm-btn--gold adm-btn--sm"
+              onClick={() => setShowAddStoryModal(true)}
+            >
+              <PlusIcon size={13} />
+              <span>{nextFloorNameBn} (ফ্লোর {nextFloorLetter}) যোগ করুন</span>
+            </button>
+          </div>
 
-        <div className="adm-safety-grid">
-          {/* ১. পাবলিক ওয়েবসাইটের যোগাযোগের নম্বর */}
-          <form onSubmit={handleSaveContactNumbers} className="adm-safety-box">
-            <h3 className="adm-safety-box__title">
-              📞 বিজ্ঞাপনের ফোন ও হোয়াটসঅ্যাপ নম্বর
-            </h3>
-            <p className="adm-safety-box__desc">
-              এখানে নম্বর পরিবর্তন করলে হোম পেজ এবং ফ্ল্যাটের বিস্তারিত পেজে স্বয়ংক্রিয়ভাবে নতুন নম্বর বসে যাবে।
-            </p>
+          <div className="adm-floor-rows">
+            {orderedFloors.map((floor, idx) => {
+              const isPubliclyVisible = floor.isVisible !== false;
+              const isExtraAddedFloor = floor.floorNumber > 5 && idx === 0;
+              const isConfirmingRemove = confirmRemoveFloorId === floor.id;
 
-            <div className="adm-note-row">
-              <label className="adm-note-row__label">প্রথম মোবাইল নম্বর:</label>
+              return (
+                <div key={floor.id} className="adm-frow">
+                  <div className="adm-frow__info">
+                    <strong>
+                      {floor.nameBn} (ফ্লোর {floor.id})
+                    </strong>
+                    <span>ইউনিট: {floor.units.map((u) => u.id).join(', ')}</span>
+                  </div>
+
+                  <div className="adm-frow__actions">
+                    <button
+                      type="button"
+                      className={`adm-btn adm-btn--xs ${
+                        isPubliclyVisible ? 'adm-btn--jade' : 'adm-btn--ghost'
+                      }`}
+                      onClick={() => {
+                        toggleFloorVisibility(floor.id);
+                        showToast(
+                          isPubliclyVisible
+                            ? `${floor.nameBn} পাবলিক ওয়েবসাইট থেকে লুকানো হয়েছে`
+                            : `${floor.nameBn} পাবলিক ওয়েবসাইটে দেখানো হচ্ছে`
+                        );
+                      }}
+                    >
+                      {isPubliclyVisible ? <EyeIcon size={12} /> : <EyeOffIcon size={12} />}
+                      <span>{isPubliclyVisible ? 'পাবলিক সাইটে দৃশ্যমান' : 'লুকানো আছে'}</span>
+                    </button>
+
+                    {isExtraAddedFloor && (
+                      <button
+                        type="button"
+                        className="adm-btn adm-btn--danger adm-btn--xs"
+                        onClick={() => setConfirmRemoveFloorId(floor.id)}
+                      >
+                        <TrashIcon size={11} />
+                        <span>মুছুন</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {isConfirmingRemove && (
+                    <div className="adm-inline-confirm" style={{ width: '100%' }}>
+                      <span>{floor.nameBn} (ফ্লোর {floor.id}) স্থায়ীভাবে মুছে ফেলবেন?</span>
+                      <div>
+                        <button
+                          type="button"
+                          className="adm-btn adm-btn--danger adm-btn--xs"
+                          onClick={() => handleConfirmRemoveFloor(floor)}
+                        >
+                          হ্যাঁ, মুছুন
+                        </button>
+                        <button
+                          type="button"
+                          className="adm-btn adm-btn--ghost adm-btn--xs"
+                          onClick={() => setConfirmRemoveFloorId(null)}
+                        >
+                          বাতিল
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* =====================================================================
+          SUB-TAB 3: CONTACT NUMBERS, ADMIN PIN & BACKUP (3-COLUMN SINGLE SCREEN)
+         ===================================================================== */}
+      {subTab === 'system' && (
+        <section className="adm-sys-grid adm-fade-panel">
+          {/* Card 1: Contact Numbers */}
+          <form onSubmit={handleSaveContactNumbers} className="adm-panel adm-sys-card">
+            <h3 className="adm-panel-title">যোগাযোগের নম্বর</h3>
+            <p className="adm-panel-sub">হোমপেজ ও ফ্ল্যাট পেজে প্রদর্শিত নম্বরসমূহ</p>
+
+            <div className="adm-field">
+              <label className="adm-label">প্রধান মোবাইল নম্বর</label>
               <input
                 type="tel"
                 value={toBanglaDigits(primaryPhone)}
                 onChange={(e) =>
                   setPrimaryPhone(toAsciiDigits(e.target.value).replace(/\D/g, ''))
                 }
-                className="adm-note-row__input"
+                className="adm-input"
               />
             </div>
 
-            <div className="adm-note-row">
-              <label className="adm-note-row__label">দ্বিতীয় মোবাইল নম্বর:</label>
+            <div className="adm-field">
+              <label className="adm-label">দ্বিতীয় মোবাইল নম্বর</label>
               <input
                 type="tel"
                 value={toBanglaDigits(secondaryPhone)}
                 onChange={(e) =>
                   setSecondaryPhone(toAsciiDigits(e.target.value).replace(/\D/g, ''))
                 }
-                className="adm-note-row__input"
+                className="adm-input"
               />
             </div>
 
-            <div className="adm-note-row">
-              <label className="adm-note-row__label">
-                হোয়াটসঅ্যাপ নম্বর (880 সহ):
-              </label>
+            <div className="adm-field">
+              <label className="adm-label">হোয়াটসঅ্যাপ নম্বর (880 সহ)</label>
               <input
                 type="tel"
                 value={toBanglaDigits(whatsappNum)}
                 onChange={(e) =>
                   setWhatsappNum(toAsciiDigits(e.target.value).replace(/\D/g, ''))
                 }
-                className="adm-note-row__input"
+                className="adm-input"
               />
             </div>
 
-            <button type="submit" className="adm-unit-edit-btn">
-              💾 যোগাযোগের নম্বর সেভ করুন
+            <button type="submit" className="adm-btn adm-btn--gold adm-btn--full">
+              <CheckIcon size={13} />
+              <span>নম্বর সেভ করুন</span>
             </button>
           </form>
 
-          {/* ২. গোপন পিন পরিবর্তন ও ৩. হিসাব ব্যাকআপ */}
-          <div className="adm-safety-col">
-            {/* গোপন পিন / পাসওয়ার্ড পরিবর্তন */}
-            <form onSubmit={handleSaveNewPin} className="adm-safety-box">
-              <h3 className="adm-safety-box__title">
-                🔑 অ্যাডমিন পিন / পাসওয়ার্ড পরিবর্তন করুন
-              </h3>
-              <p className="adm-safety-box__desc">
-                নতুন গোপন পিন বা পাসওয়ার্ড লিখুন (৪ থেকে ৩২ অক্ষর):
-              </p>
+          {/* Card 2: Admin PIN Change */}
+          <form onSubmit={handleSaveNewPin} className="adm-panel adm-sys-card">
+            <h3 className="adm-panel-title">অ্যাডমিন পিন পরিবর্তন</h3>
+            <p className="adm-panel-sub">নতুন গোপন পিন বা পাসওয়ার্ড সেট করুন (৪–৩২ অক্ষর)</p>
 
-              <div className="adm-pin-change-row">
-                <div className="adm-pin-change-input-wrap">
-                  <input
-                    type={showNewPin ? 'text' : 'password'}
-                    maxLength={32}
-                    value={newPinInput}
-                    onChange={(e) => setNewPinInput(e.target.value)}
-                    placeholder="নতুন পিন বা পাসওয়ার্ড (কমপক্ষে ৪ অক্ষর)"
-                    autoComplete="new-password"
-                    className="adm-note-row__input adm-pin-change-input"
-                  />
-                  <button
-                    type="button"
-                    className="adm-pin-change-eye"
-                    onClick={() => setShowNewPin((v) => !v)}
-                    aria-label={showNewPin ? 'লুকান' : 'দেখুন'}
-                    aria-pressed={showNewPin}
-                  >
-                    {showNewPin ? '🙈' : '👁️'}
-                  </button>
-                </div>
-                <button type="submit" className="adm-unit-edit-btn" disabled={savingPin}>
-                  🔑 নতুন পিন / পাসওয়ার্ড সেভ করুন
-                </button>
-              </div>
-            </form>
-
-            {/* হিসাব ব্যাকআপ ও রিসেট */}
-            <div className="adm-safety-box">
-              <h3 className="adm-safety-box__title">
-                💾 ভাড়ার খাতার ব্যাকআপ ও রিসেট
-              </h3>
-              <p className="adm-safety-box__desc">
-                ভাড়ার খাতার সকল হিসাব নিরাপদে ফোন বা কম্পিউটারে ডাউনলোড করে রাখুন।
-              </p>
-
-              <div className="adm-backup-actions">
+            <div className="adm-field">
+              <label className="adm-label">নতুন পিন / পাসওয়ার্ড</label>
+              <div className="adm-vault-input-wrap">
+                <input
+                  type={showNewPin ? 'text' : 'password'}
+                  maxLength={32}
+                  value={newPinInput}
+                  onChange={(e) => setNewPinInput(e.target.value)}
+                  placeholder="নতুন পিন লিখুন"
+                  autoComplete="new-password"
+                  className="adm-input"
+                  style={{ paddingRight: 38 }}
+                />
                 <button
                   type="button"
-                  className="adm-backup-btn adm-backup-btn--download"
-                  onClick={handleDownloadBackup}
+                  className="adm-vault-eye"
+                  onClick={() => setShowNewPin((v) => !v)}
+                  aria-label={showNewPin ? 'লুকান' : 'দেখুন'}
                 >
-                  📥 সকল হিসাব ও তথ্যের ব্যাকআপ ফাইল নামিয়ে রাখুন (.json)
+                  {showNewPin ? <EyeOffIcon size={14} /> : <EyeIcon size={14} />}
                 </button>
-
-                <label className="adm-backup-btn adm-backup-btn--restore">
-                  <input
-                    type="file"
-                    accept=".json,application/json"
-                    onChange={handleRestoreBackupFile}
-                    disabled={restoring}
-                    className="adm-sr-file-input"
-                  />
-                  📤 ব্যাকআপ ফাইল থেকে তথ্য ফিরিয়ে আনুন (Restore)
-                </label>
-
-                {!confirmResetDemo ? (
-                  <button
-                    type="button"
-                    className="adm-backup-btn adm-backup-btn--reset"
-                    onClick={() => setConfirmResetDemo(true)}
-                  >
-                    🔄 ডেমো ডাটা রিসেট করুন
-                  </button>
-                ) : (
-                  <div className="adm-reset-confirm">
-                    <span>
-                      আপনি কি নিশ্চিত সকল পরিবর্তন মুছে প্রাথমিক ডেমো ডাটায় ফিরে যেতে চান?
-                    </span>
-                    <div className="adm-reset-confirm__btns">
-                      <button
-                        type="button"
-                        className="adm-reset-confirm__yes"
-                        onClick={handleConfirmResetDemo}
-                        disabled={restoring}
-                      >
-                        হ্যাঁ, রিসেট করুন
-                      </button>
-                      <button
-                        type="button"
-                        className="adm-reset-confirm__no"
-                        onClick={() => setConfirmResetDemo(false)}
-                      >
-                        না, থাকুক
-                      </button>
-                    </div>
-                  </div>
-                )}
               </div>
             </div>
-          </div>
-        </div>
-      </section>
 
-      {/* Unit Edit Modal */}
+            <button
+              type="submit"
+              className="adm-btn adm-btn--jade adm-btn--full"
+              disabled={savingPin}
+              style={{ marginTop: 'auto' }}
+            >
+              <CheckIcon size={13} />
+              <span>{savingPin ? 'সেভ হচ্ছে...' : 'নতুন পিন সেভ করুন'}</span>
+            </button>
+          </form>
+
+          {/* Card 3: Backup & Restore */}
+          <div className="adm-panel adm-sys-card">
+            <h3 className="adm-panel-title">ডাটা ব্যাকআপ ও রিস্টোর</h3>
+            <p className="adm-panel-sub">সকল হিসাব JSON ফাইলে সংরক্ষণ বা রিস্টোর করুন</p>
+
+            <div className="adm-stack-btns">
+              <button
+                type="button"
+                className="adm-btn adm-btn--ghost adm-btn--full"
+                onClick={handleDownloadBackup}
+              >
+                <DownloadIcon size={13} />
+                <span>ব্যাকআপ ডাউনলোড (.json)</span>
+              </button>
+
+              <label className="adm-btn adm-btn--ghost adm-btn--full">
+                <input
+                  type="file"
+                  accept=".json,application/json"
+                  onChange={handleRestoreBackupFile}
+                  disabled={restoring}
+                  className="adm-sr-only"
+                />
+                <UploadIcon size={13} />
+                <span>ব্যাকআপ ফাইল রিস্টোর</span>
+              </label>
+
+              {!confirmResetDemo ? (
+                <button
+                  type="button"
+                  className="adm-btn adm-btn--danger adm-btn--full"
+                  onClick={() => setConfirmResetDemo(true)}
+                >
+                  <RefreshIcon size={13} />
+                  <span>ডেমো ডাটা রিসেট</span>
+                </button>
+              ) : (
+                <div className="adm-inline-confirm">
+                  <span>সব ডাটা রিসেট করবেন?</span>
+                  <div>
+                    <button
+                      type="button"
+                      className="adm-btn adm-btn--danger adm-btn--xs"
+                      onClick={handleConfirmResetDemo}
+                      disabled={restoring}
+                    >
+                      হ্যাঁ
+                    </button>
+                    <button
+                      type="button"
+                      className="adm-btn adm-btn--ghost adm-btn--xs"
+                      onClick={() => setConfirmResetDemo(false)}
+                    >
+                      না
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {showAddStoryModal &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="adm-modal-backdrop"
+            role="dialog"
+            aria-modal="true"
+            onClick={() => setShowAddStoryModal(false)}
+          >
+            <div className="adm-modal" onClick={(e) => e.stopPropagation()}>
+              <div className="adm-modal__head">
+                <h3 className="adm-modal__title">
+                  {nextFloorNameBn} (ফ্লোর {nextFloorLetter}) যোগ করবেন?
+                </h3>
+                <button
+                  type="button"
+                  className="adm-icon-close"
+                  onClick={() => setShowAddStoryModal(false)}
+                >
+                  <CloseIcon size={15} />
+                </button>
+              </div>
+              <p className="adm-panel-sub" style={{ marginBottom: 14 }}>
+                এতে স্বয়ংক্রিয়ভাবে ৩টি ইউনিট ({nextFloorLetter}1, {nextFloorLetter}2,{' '}
+                {nextFloorLetter}3) ও ফ্লোর প্ল্যান যুক্ত হবে।
+              </p>
+              <div className="adm-action-pair">
+                <button
+                  type="button"
+                  className="adm-btn adm-btn--gold"
+                  style={{ flex: 1 }}
+                  onClick={handleConfirmAddStory}
+                >
+                  হ্যাঁ, যোগ করুন
+                </button>
+                <button
+                  type="button"
+                  className="adm-btn adm-btn--ghost"
+                  onClick={() => setShowAddStoryModal(false)}
+                >
+                  বাতিল
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
       {editingTarget && (
         <UnitEditModal
           unit={editingTarget.unit}

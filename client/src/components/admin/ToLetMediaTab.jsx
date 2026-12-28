@@ -1,9 +1,17 @@
 import { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { useBuilding } from '../../context/BuildingContext.jsx';
 import { getDefaultSectionsForUnit } from '../../data/mockBuilding.js';
 import { isUnitAvailable } from '../floormap/UnitStatusElements.jsx';
-import { formatTaka, toBanglaDigits, toAsciiDigits } from '../../lib/bangla.js';
+import {
+  formatTaka,
+  toBanglaDigits,
+  toAsciiDigits,
+  BANGLA_MONTHS,
+  getCurrentYearMonth,
+  formatYearMonthBn,
+} from '../../lib/bangla.js';
 import {
   createDriveRoomFolderApi,
   renameDriveFolderApi,
@@ -12,8 +20,22 @@ import {
   inspectDriveMediaApi,
   resolveDriveImageUrl,
 } from '../../api/driveApi.js';
+import {
+  ChevronDownIcon,
+  ArrowUpRightIcon,
+  RefreshIcon,
+  FolderIcon,
+  UploadIcon,
+  TrashIcon,
+  EditIcon,
+  PlusIcon,
+  VideoIcon,
+  PhotoIcon,
+  ExpandIcon,
+  CloseIcon,
+  CheckIcon,
+} from '../common/Icons.jsx';
 
-/** Extract a clean Google Drive File ID from either a raw ID or a full Drive sharing URL. */
 export function extractDriveFileId(input) {
   if (!input) return '';
   const trimmed = String(input).trim();
@@ -25,7 +47,6 @@ export function extractDriveFileId(input) {
   return '';
 }
 
-/** Extract a clean Google Drive Folder ID from a folders URL or raw ID. */
 export function extractDriveFolderId(input) {
   if (!input) return '';
   const trimmed = String(input).trim();
@@ -37,21 +58,23 @@ export function extractDriveFolderId(input) {
   return '';
 }
 
+const CURRENT_MONTH_KEY = Object.keys(BANGLA_MONTHS)[new Date().getMonth()] || 'december';
+const CURRENT_MONTH_FULL_BN = formatYearMonthBn(getCurrentYearMonth());
+
 const MONTH_PRESETS = [
+  { key: CURRENT_MONTH_KEY, fullBn: `${CURRENT_MONTH_FULL_BN} (চলতি মাস)` },
   { key: 'january', fullBn: 'জানুয়ারি ২০২৭' },
   { key: 'february', fullBn: 'ফেব্রুয়ারি ২০২৭' },
   { key: 'march', fullBn: 'মার্চ ২০২৭' },
   { key: 'april', fullBn: 'এপ্রিল ২০২৭' },
   { key: 'may', fullBn: 'মে ২০২৭' },
-  { key: 'november', fullBn: 'চলতি মাস' },
+  { key: 'june', fullBn: 'জুন ২০২৭' },
 ];
 
-/** Deep-clone the default room sections tailored to a unit's exact Floor-Map layout. */
 function getInitialSectionsForUnit(unit) {
   return getDefaultSectionsForUnit(unit);
 }
 
-/** Count total photos and videos configured for a unit. */
 function countUnitMedia(unit) {
   const sections = getInitialSectionsForUnit(unit);
   let photos = 0;
@@ -65,26 +88,12 @@ function countUnitMedia(unit) {
   return { photos, videos };
 }
 
-/** Format the Google Drive folder hierarchy path for a floor and unit. */
-function getDriveFolderHierarchyLabel(floor, unitId) {
-  const engFloorOrdinal =
-    floor.floorNumber === 5
-      ? '4th Floor'
-      : floor.floorNumber === 4
-      ? '3rd Floor'
-      : floor.floorNumber === 3
-      ? '2nd Floor'
-      : floor.floorNumber === 2
-      ? '1st Floor'
-      : 'Ground Floor';
-  return `All flats images and video / ${engFloorOrdinal} - ${floor.nameBn} (Floor ${floor.id}) / ${unitId}`;
-}
-
 /**
- * Tab 2: "🏠 ২. টু-লেট ও ছবি আপলোড"
- * Connected to the real Google Drive API via Express (/api/drive/*).
+ * Tab 2 — Compact To-Let & Google Drive Media Console.
+ * Uses Unit Dropdown + quick chips, Month Dropdown, and collapsible drawers
+ * so admins never scroll through massive walls of buttons.
  */
-export default function ToLetMediaTab({ initialUnitId = 'E1' }) {
+export default function ToLetMediaTab({ initialUnitId = 'E3' }) {
   const {
     floors,
     updateUnit,
@@ -93,53 +102,54 @@ export default function ToLetMediaTab({ initialUnitId = 'E1' }) {
     syncUnitFromDrive,
   } = useBuilding();
 
-  // Floors ordered from highest floor down to 1st floor (includes hidden floors in Admin)
   const orderedFloors = floors
     .slice()
     .sort((a, b) => b.floorNumber - a.floorNumber);
 
-  // Default to first available unit or initialUnitId
+  const editableUnits = orderedFloors.flatMap((floor) =>
+    floor.units
+      .filter((u) => u.status !== 'owner')
+      .map((unit) => ({ floor, unit }))
+  );
+
   const [selectedUnitId, setSelectedUnitId] = useState(() => {
+    const firstOpen = editableUnits.find(({ unit }) => isUnitAvailable(unit));
+    if (firstOpen) return firstOpen.unit.id;
     if (initialUnitId && initialUnitId !== 'B1') return initialUnitId;
-    const firstOpen = orderedFloors
-      .flatMap((f) => f.units)
-      .find((u) => isUnitAvailable(u));
-    return firstOpen?.id || 'E1';
+    return editableUnits[0]?.unit?.id || 'E3';
   });
 
   useEffect(() => {
-    if (initialUnitId && initialUnitId !== 'B1') {
+    if (
+      initialUnitId &&
+      initialUnitId !== 'B1' &&
+      editableUnits.some(({ unit }) => unit.id === initialUnitId)
+    ) {
       setSelectedUnitId(initialUnitId);
     }
-  }, [initialUnitId]);
+  }, [initialUnitId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Locate selected unit and its floor
-  let selectedFloor = orderedFloors[0];
-  let selectedUnit = orderedFloors[0]?.units[0];
-  for (const f of orderedFloors) {
-    const found = f.units.find((u) => u.id === selectedUnitId);
-    if (found) {
-      selectedFloor = f;
-      selectedUnit = found;
-      break;
-    }
-  }
+  const matched =
+    editableUnits.find(({ unit }) => unit.id === selectedUnitId) ||
+    editableUnits[0] ||
+    null;
 
-  // UI states for Drive Sync, Main Video, and Room Sections
   const [syncingUnit, setSyncingUnit] = useState(false);
   const [syncingAll, setSyncingAll] = useState(false);
   const [toastMessage, setToastMessage] = useState('');
-  const [toastType, setToastType] = useState('success'); // 'success' | 'error'
-  const [quotaNotice, setQuotaNotice] = useState(null); // { messageBn, folderUrl, roomName }
+  const [toastType, setToastType] = useState('success');
+  const [quotaNotice, setQuotaNotice] = useState(null);
   const [replacingMainVideo, setReplacingMainVideo] = useState(false);
   const [uploadingMainVideo, setUploadingMainVideo] = useState(false);
   const [mainDriveLinkInput, setMainDriveLinkInput] = useState('');
   const [customMonthMode, setCustomMonthMode] = useState(false);
+  const [showFolderUrlInput, setShowFolderUrlInput] = useState(false);
+  const [showVideoPanel, setShowVideoPanel] = useState(true);
 
-  // Room Section Creator & Editor states
-  const [showCustomRoomInput, setShowCustomRoomInput] = useState(false);
+  const [roomPresetSelect, setRoomPresetSelect] = useState('');
   const [customRoomTitle, setCustomRoomTitle] = useState('');
   const [creatingRoom, setCreatingRoom] = useState(false);
+  const [collapsedSecIds, setCollapsedSecIds] = useState({});
   const [editingSecId, setEditingSecId] = useState(null);
   const [editingSecTitle, setEditingSecTitle] = useState('');
   const [confirmDeleteSecId, setConfirmDeleteSecId] = useState(null);
@@ -155,16 +165,17 @@ export default function ToLetMediaTab({ initialUnitId = 'E1' }) {
     setToastMessage(msg);
     setTimeout(() => {
       setToastMessage((cur) => (cur === msg ? '' : cur));
-    }, 5000);
+    }, 4500);
   };
 
-  if (!selectedUnit) return null;
+  if (!matched) return null;
+  const { floor: selectedFloor, unit: selectedUnit } = matched;
 
   const isAvailable = isUnitAvailable(selectedUnit);
   const unitSections = getInitialSectionsForUnit(selectedUnit);
   const currentRent = Number(selectedUnit.rent) || 12000;
   const inclusiveBills = selectedUnit.inclusiveBills !== false;
-  const currentFromFullBn = selectedUnit.availableFromFullBn || 'এপ্রিল ২০২৭';
+  const currentFromFullBn = selectedUnit.availableFromFullBn || 'জানুয়ারি ২০২৭';
   const hasMainVideo = Boolean(selectedUnit.driveVideoId || selectedUnit.mainVideoUrl);
   const resolvedUnitDriveFolderId =
     extractDriveFolderId(selectedUnit.driveFolderUrl) || selectedUnit.driveFolderId || '';
@@ -176,30 +187,34 @@ export default function ToLetMediaTab({ initialUnitId = 'E1' }) {
     updateUnit(selectedUnit.id, { mediaSections: nextSections });
   };
 
-  // =========================================================================
-  // STEP 2 HANDLERS: Availability Toggle, Month, Rent (+/- 500), Inclusive Bills
-  // =========================================================================
   const handleToggleAvailability = (makeAvailable) => {
     updateUnit(selectedUnit.id, (u) => ({
       status: makeAvailable ? 'available' : 'occupied',
       is_to_let: makeAvailable,
-      availableFrom: u.availableFrom || 'april',
-      availableFromFullBn: u.availableFromFullBn || 'এপ্রিল ২০২৭',
+      availableFrom: u.availableFrom || 'january',
+      availableFromFullBn: u.availableFromFullBn || 'জানুয়ারি ২০২৭',
       mediaSections: getInitialSectionsForUnit(u),
     }));
     showToast(
       makeAvailable
-        ? `✅ ইউনিট ${selectedUnit.id}-এর টু-লেট বিজ্ঞাপন চালু হয়েছে! এখন পাবলিক পেজে দেখা যাচ্ছে।`
-        : `🔒 ইউনিট ${selectedUnit.id} "ভাড়া হয়ে গেছে" হিসেবে চিহ্নিত হয়েছে এবং ছবি লুকানো হয়েছে।`
+        ? `ইউনিট ${selectedUnit.id}-এর টু-লেট চালু হয়েছে`
+        : `ইউনিট ${selectedUnit.id} ভাড়া হয়ে গেছে হিসেবে সেভ হয়েছে`
     );
   };
 
-  const handleSelectMonthPreset = (preset) => {
+  const handleMonthDropdownChange = (val) => {
+    if (val === '__custom__') {
+      setCustomMonthMode(true);
+      return;
+    }
     setCustomMonthMode(false);
-    updateUnit(selectedUnit.id, {
-      availableFrom: preset.key,
-      availableFromFullBn: preset.fullBn,
-    });
+    const preset = MONTH_PRESETS.find((p) => p.fullBn === val);
+    if (preset) {
+      updateUnit(selectedUnit.id, {
+        availableFrom: preset.key,
+        availableFromFullBn: preset.fullBn,
+      });
+    }
   };
 
   const handleRentStep = (delta) => {
@@ -212,9 +227,6 @@ export default function ToLetMediaTab({ initialUnitId = 'E1' }) {
     updateUnit(selectedUnit.id, { rent: Number(ascii) || 0 });
   };
 
-  // =========================================================================
-  // STEP 3 HANDLERS: REAL Google Drive Folder Auto-Sync (Single Unit & All Units)
-  // =========================================================================
   const handleSyncSingleUnit = async () => {
     setSyncingUnit(true);
     setQuotaNotice(null);
@@ -225,21 +237,13 @@ export default function ToLetMediaTab({ initialUnitId = 'E1' }) {
         (sum, s) => sum + s.items.filter((i) => i.type !== 'video').length,
         0
       );
-      const vidTotal =
-        (data.driveVideoId ? 1 : 0) +
-        data.mediaSections.reduce(
-          (sum, s) => sum + s.items.filter((i) => i.type === 'video').length,
-          0
-        );
       showToast(
-        `✅ গুগল ড্রাইভ থেকে ইউনিট ${selectedUnit.id}-এর ${toBanglaDigits(
+        `ইউনিট ${selectedUnit.id} সিঙ্ক সম্পন্ন (${toBanglaDigits(
           data.mediaSections.length
-        )}টি রুম (${toBanglaDigits(imgTotal)}টি ছবি, ${toBanglaDigits(
-          vidTotal
-        )}টি ভিডিও) সিঙ্ক হয়েছে!`
+        )}টি রুম, ${toBanglaDigits(imgTotal)}টি ছবি)`
       );
     } catch (err) {
-      showToast(`❌ ${err.message || 'গুগল ড্রাইভ সিঙ্ক করা যায়নি।'}`, 'error');
+      showToast(err.message || 'গুগল ড্রাইভ সিঙ্ক করা যায়নি', 'error');
     } finally {
       setSyncingUnit(false);
     }
@@ -251,19 +255,14 @@ export default function ToLetMediaTab({ initialUnitId = 'E1' }) {
     try {
       const data = await syncAllFromDrive({ overwriteEmpty: true });
       const totalMapped = Object.keys(data.units || {}).length;
-      showToast(
-        `✅ গুগল ড্রাইভ থেকে সব ${toBanglaDigits(totalMapped)}টি ইউনিটের রুম, ছবি ও ভিডিও সিঙ্ক হয়েছে!`
-      );
+      showToast(`সব ${toBanglaDigits(totalMapped)}টি ইউনিট ড্রাইভ থেকে সিঙ্ক হয়েছে`);
     } catch (err) {
-      showToast(`❌ ${err.message || 'গুগল ড্রাইভ সিঙ্ক করা যায়নি।'}`, 'error');
+      showToast(err.message || 'গুগল ড্রাইভ সিঙ্ক করা যায়নি', 'error');
     } finally {
       setSyncingAll(false);
     }
   };
 
-  // =========================================================================
-  // STEP 4 HANDLERS: Main Walkthrough Video (Real Drive Upload / Link / Delete)
-  // =========================================================================
   const handleMainVideoFileUpload = async (e) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -286,7 +285,7 @@ export default function ToLetMediaTab({ initialUnitId = 'E1' }) {
         mainVideoUrl: '',
       });
       setReplacingMainVideo(false);
-      showToast(`✅ মেইন ভিডিও (${file.name}) সরাসরি গুগল ড্রাইভে আপলোড হয়েছে!`);
+      showToast(`মেইন ভিডিও (${file.name}) আপলোড হয়েছে`);
     } catch (err) {
       if (err.code === 'DRIVE_STORAGE_QUOTA_EXCEEDED') {
         setQuotaNotice({
@@ -295,7 +294,7 @@ export default function ToLetMediaTab({ initialUnitId = 'E1' }) {
           messageBn: err.message,
         });
       }
-      showToast(`⚠️ ${err.message}`, 'error');
+      showToast(err.message, 'error');
     } finally {
       setUploadingMainVideo(false);
     }
@@ -327,7 +326,7 @@ export default function ToLetMediaTab({ initialUnitId = 'E1' }) {
     }
     setMainDriveLinkInput('');
     setReplacingMainVideo(false);
-    showToast(`✅ গুগল ড্রাইভ মেইন ভিডিও সফলভাবে যুক্ত হয়েছে!`);
+    showToast('মেইন ভিডিও লিংক যুক্ত হয়েছে');
   };
 
   const handleDeleteMainVideo = async () => {
@@ -336,7 +335,7 @@ export default function ToLetMediaTab({ initialUnitId = 'E1' }) {
       try {
         await deleteDriveItemApi(existingDriveId, resolvedUnitDriveFolderId);
       } catch (err) {
-        showToast(`⚠️ ড্রাইভ থেকে সরাতে সমস্যা: ${err.message}`, 'error');
+        showToast(err.message, 'error');
         return;
       }
     }
@@ -346,23 +345,16 @@ export default function ToLetMediaTab({ initialUnitId = 'E1' }) {
       mainVideoFileName: '',
     });
     setReplacingMainVideo(false);
-    showToast(`🗑️ ইউনিট ${selectedUnit.id}-এর মেইন ভিডিও মুছে ফেলা হয়েছে।`);
+    showToast('মেইন ভিডিও মুছে ফেলা হয়েছে');
   };
 
-  // =========================================================================
-  // STEP 5 HANDLERS: Real Drive Subfolders + Photos/Videos Upload & Delete
-  // =========================================================================
   const bedroomsCount = selectedUnit.bedrooms || 3;
-
   const presetRoomButtons =
     selectedUnit.id === 'A1' || selectedUnit.hasSeparateDrawingDining
       ? [
           { category: 'drawing', titleBn: 'ড্রয়িং রুম (আলাদা বসার ঘর)' },
           { category: 'dining', titleBn: 'ডাইনিং রুম' },
-          {
-            category: 'bed-1',
-            titleBn: 'বেডরুম (উত্তর-পশ্চিম কোণ)',
-          },
+          { category: 'bed-1', titleBn: 'বেডরুম (উত্তর-পশ্চিম কোণ)' },
           { category: 'kitchen', titleBn: 'কিচেন' },
           { category: 'toilet-bath', titleBn: 'কমন টয়লেট' },
           { category: 'veranda', titleBn: 'বারান্দা ও অন্যান্য' },
@@ -371,10 +363,7 @@ export default function ToLetMediaTab({ initialUnitId = 'E1' }) {
       ? [
           { category: 'drawing', titleBn: 'ড্রয়িং ও ডাইনিং রুম' },
           { category: 'bed-1', titleBn: 'বেডরুম ১ (পূর্ব মুখী)' },
-          {
-            category: 'bed-2',
-            titleBn: 'বেডরুম ২ (উত্তর-পূর্ব কোণ)',
-          },
+          { category: 'bed-2', titleBn: 'বেডরুম ২ (উত্তর-পূর্ব কোণ)' },
           { category: 'kitchen', titleBn: 'কিচেন ও কমন টয়লেট' },
           { category: 'veranda', titleBn: 'বারান্দা ও অন্যান্য' },
         ]
@@ -383,20 +372,12 @@ export default function ToLetMediaTab({ initialUnitId = 'E1' }) {
           { category: 'bed-1', titleBn: 'বেডরুম ১ (পূর্ব মুখী)' },
           { category: 'bed-2', titleBn: 'বেডরুম ২ (উত্তর-পূর্ব কোণ)' },
           ...(bedroomsCount >= 3
-            ? [
-                {
-                  category: 'bed-3',
-                  titleBn: 'বেডরুম ৩ (উত্তর-পশ্চিম কোণ)',
-                },
-              ]
+            ? [{ category: 'bed-3', titleBn: 'বেডরুম ৩ (উত্তর-পশ্চিম কোণ)' }]
             : []),
           ...(bedroomsCount >= 4
             ? [
                 { category: 'bed-4', titleBn: 'বেডরুম ৪ (পূর্ব মুখী)' },
-                {
-                  category: 'bed-5',
-                  titleBn: 'বেডরুম ৫ (পশ্চিম মুখী)',
-                },
+                { category: 'bed-5', titleBn: 'বেডরুম ৫ (পশ্চিম মুখী)' },
               ]
             : []),
           { category: 'kitchen', titleBn: 'কিচেন ও কমন টয়লেট' },
@@ -420,17 +401,16 @@ export default function ToLetMediaTab({ initialUnitId = 'E1' }) {
       createdFolderId = res.folder?.id || '';
       resolvedParentId = res.unitFolderId || resolvedParentId;
     } catch (err) {
-      showToast(`⚠️ ড্রাইভ ফোল্ডার তৈরি হয়নি: ${err.message}`, 'error');
+      showToast(err.message, 'error');
       setCreatingRoom(false);
       return;
     }
 
-    // Avoid duplicating section if that Drive folder is already listed
     if (createdFolderId && unitSections.some((s) => s.driveFolderId === createdFolderId)) {
       setCreatingRoom(false);
       setCustomRoomTitle('');
-      setShowCustomRoomInput(false);
-      showToast(`ℹ️ "${cleanTitle}" ফোল্ডারটি ড্রাইভে আগেই তৈরি ছিল ও যুক্ত হয়েছে।`);
+      setRoomPresetSelect('');
+      showToast(`"${cleanTitle}" ফোল্ডারটি আগেই তৈরি ছিল`);
       return;
     }
 
@@ -441,15 +421,14 @@ export default function ToLetMediaTab({ initialUnitId = 'E1' }) {
       titleBn: cleanTitle,
       items: [],
     };
-    const nextSections = [...unitSections, newSection];
     updateUnit(selectedUnit.id, {
       driveFolderId: resolvedParentId,
-      mediaSections: nextSections,
+      mediaSections: [...unitSections, newSection],
     });
     setCreatingRoom(false);
     setCustomRoomTitle('');
-    setShowCustomRoomInput(false);
-    showToast(`✅ গুগল ড্রাইভে "${cleanTitle}" ফোল্ডার তৈরি হয়েছে!`);
+    setRoomPresetSelect('');
+    showToast(`"${cleanTitle}" ফোল্ডার তৈরি হয়েছে`);
   };
 
   const handleMoveSection = (index, direction) => {
@@ -469,18 +448,17 @@ export default function ToLetMediaTab({ initialUnitId = 'E1' }) {
       try {
         await renameDriveFolderApi(section.driveFolderId, nextName);
       } catch (err) {
-        showToast(`⚠️ ড্রাইভ ফোল্ডারের নাম বদলায়নি: ${err.message}`, 'error');
+        showToast(err.message, 'error');
         return;
       }
     }
 
-    const next = unitSections.map((s) =>
-      s.id === section.id ? { ...s, titleBn: nextName } : s
+    saveUnitSections(
+      unitSections.map((s) => (s.id === section.id ? { ...s, titleBn: nextName } : s))
     );
-    saveUnitSections(next);
     setEditingSecId(null);
     setEditingSecTitle('');
-    showToast(`✅ রুম ফোল্ডারের নাম "${nextName}"-এ পরিবর্তন হয়েছে!`);
+    showToast(`রুমের নাম "${nextName}" সেভ হয়েছে`);
   };
 
   const handleDeleteSection = async (section) => {
@@ -488,15 +466,14 @@ export default function ToLetMediaTab({ initialUnitId = 'E1' }) {
       try {
         await deleteDriveItemApi(section.driveFolderId, resolvedUnitDriveFolderId);
       } catch (err) {
-        showToast(`⚠️ ড্রাইভ ফোল্ডার মোছা যায়নি: ${err.message}`, 'error');
+        showToast(err.message, 'error');
         setConfirmDeleteSecId(null);
         return;
       }
     }
-    const next = unitSections.filter((s) => s.id !== section.id);
-    saveUnitSections(next);
+    saveUnitSections(unitSections.filter((s) => s.id !== section.id));
     setConfirmDeleteSecId(null);
-    showToast('🗑️ রুম সেকশন ও গুগল ড্রাইভ ফোল্ডারটি মুছে ফেলা হয়েছে।');
+    showToast('রুম ফোল্ডার মুছে ফেলা হয়েছে');
   };
 
   const handleMultiFileUploadToSection = async (section, fileList) => {
@@ -505,7 +482,6 @@ export default function ToLetMediaTab({ initialUnitId = 'E1' }) {
 
     setUploadingSecId(section.id);
     setQuotaNotice(null);
-
     try {
       const res = await uploadFilesToDriveApi({
         files,
@@ -530,9 +506,7 @@ export default function ToLetMediaTab({ initialUnitId = 'E1' }) {
         driveFolderId: res.unitFolderId || resolvedUnitDriveFolderId,
         mediaSections: next,
       });
-      showToast(
-        `✅ ${toBanglaDigits(uploadedItems.length)}টি ফাইল সরাসরি গুগল ড্রাইভে আপলোড হয়েছে!`
-      );
+      showToast(`${toBanglaDigits(uploadedItems.length)}টি ফাইল আপলোড হয়েছে`);
     } catch (err) {
       if (err.code === 'DRIVE_STORAGE_QUOTA_EXCEEDED') {
         setQuotaNotice({
@@ -545,7 +519,7 @@ export default function ToLetMediaTab({ initialUnitId = 'E1' }) {
           messageBn: err.message,
         });
       }
-      showToast(`⚠️ ${err.message}`, 'error');
+      showToast(err.message, 'error');
     } finally {
       setUploadingSecId(null);
     }
@@ -566,7 +540,7 @@ export default function ToLetMediaTab({ initialUnitId = 'E1' }) {
           detectedName = res.file.labelBn || '';
         }
       } catch {
-        // Keep user selection if metadata fetch fails
+        // Keep chosen type
       }
     }
 
@@ -580,58 +554,60 @@ export default function ToLetMediaTab({ initialUnitId = 'E1' }) {
       driveFileId: extractedId,
       previewUrl: extractedId ? '' : trimmed,
     };
-    const next = unitSections.map((sec) =>
-      sec.id === secId ? { ...sec, items: [...sec.items, newItem] } : sec
+    saveUnitSections(
+      unitSections.map((sec) =>
+        sec.id === secId ? { ...sec, items: [...sec.items, newItem] } : sec
+      )
     );
-    saveUnitSections(next);
     setNewLinkUrl('');
     setNewLinkCaption('');
     setOpenLinkPanelSecId(null);
-    showToast('✅ গুগল ড্রাইভ ফাইল পাবলিক করে এই রুমে যুক্ত হয়েছে!');
+    showToast('ড্রাইভ লিংক যুক্ত হয়েছে');
   };
 
   const handleDeleteMediaItem = async (section, item) => {
     if (item.driveFileId) {
       try {
-        const res = await deleteDriveItemApi(
+        await deleteDriveItemApi(
           item.driveFileId,
           section.driveFolderId || item.driveFolderId || resolvedUnitDriveFolderId
         );
-        if (res?.action === 'removed_from_folder') {
-          showToast('🗑️ ফাইলটি গুগল ড্রাইভের এই রুম ফোল্ডার থেকে সরানো হয়েছে।');
-        } else {
-          showToast('🗑️ ফাইলটি গুগল ড্রাইভ থেকে মুছে ফেলা হয়েছে।');
-        }
       } catch (err) {
-        showToast(`⚠️ ড্রাইভ থেকে মোছা যায়নি: ${err.message}`, 'error');
+        showToast(err.message, 'error');
         return;
       }
     }
-    const next = unitSections.map((sec) =>
-      sec.id === section.id
-        ? { ...sec, items: sec.items.filter((it) => it.id !== item.id) }
-        : sec
+    saveUnitSections(
+      unitSections.map((sec) =>
+        sec.id === section.id
+          ? { ...sec, items: sec.items.filter((it) => it.id !== item.id) }
+          : sec
+      )
     );
-    saveUnitSections(next);
+    showToast('ফাইলটি সরানো হয়েছে');
   };
 
   const handleUpdateItemCaption = (secId, itemId, newCaption) => {
-    const next = unitSections.map((sec) =>
-      sec.id === secId
-        ? {
-            ...sec,
-            items: sec.items.map((it) =>
-              it.id === itemId ? { ...it, labelBn: newCaption } : it
-            ),
-          }
-        : sec
+    saveUnitSections(
+      unitSections.map((sec) =>
+        sec.id === secId
+          ? {
+              ...sec,
+              items: sec.items.map((it) =>
+                it.id === itemId ? { ...it, labelBn: newCaption } : it
+              ),
+            }
+          : sec
+      )
     );
-    saveUnitSections(next);
   };
+
+  const matchedMonthOption = MONTH_PRESETS.some((p) => p.fullBn === currentFromFullBn)
+    ? currentFromFullBn
+    : '__custom__';
 
   return (
     <div className="adm-tolet">
-      {/* Live Toast Notification Banner */}
       {toastMessage && (
         <div
           className={`adm-toast ${toastType === 'error' ? 'adm-toast--error' : ''}`}
@@ -639,847 +615,727 @@ export default function ToLetMediaTab({ initialUnitId = 'E1' }) {
           aria-live="polite"
         >
           <span>{toastMessage}</span>
-          <button
-            type="button"
-            className="adm-toast__close"
-            onClick={() => setToastMessage('')}
-          >
-            ✕
-          </button>
         </div>
       )}
 
       {/* =====================================================================
-          STEP 1: VISUAL UNIT SELECTOR BAR (কোন ফ্ল্যাটটি এডিট করতে চান?)
+          1. COMPACT TOP UNIT BAR: UNIT DROPDOWN + LIVE TO-LET SWITCH + TERMS
          ===================================================================== */}
-      <section className="adm-puthi-card adm-selector-card" aria-label="ফ্ল্যাট নির্বাচন করুন">
-        <div className="adm-puthi-card__inner-rule" aria-hidden="true" />
-        <h2 className="adm-step-title">
-          ১. কোন ফ্ল্যাটটির টু-লেট বা ছবি এডিট করতে চান? (এখানে চাপুন)
-        </h2>
-
-        <div className="adm-unit-selector-groups">
-          {orderedFloors.map((floor) => (
-            <div key={floor.id} className="adm-selector-floor-row">
-              <span className="adm-selector-floor-row__label">
-                {floor.nameBn} ({floor.id}):
-              </span>
-
-              <div className="adm-selector-floor-row__units">
-                {floor.units.map((unit) => {
-                  if (unit.status === 'owner') {
+      <section className="adm-panel adm-tolet-hero">
+        <div className="adm-tolet-hero__top">
+          {/* Unit Dropdown + Quick Open Unit Chips */}
+          <div className="adm-tolet-hero__picker">
+            <label htmlFor="adm-unit-picker" className="adm-label">
+              নির্বাচিত ফ্ল্যাট
+            </label>
+            <div className="adm-picker-row">
+              <div className="adm-select-wrap adm-select-wrap--lg">
+                <select
+                  id="adm-unit-picker"
+                  value={selectedUnit.id}
+                  onChange={(e) => {
+                    setSelectedUnitId(e.target.value);
+                    setQuotaNotice(null);
+                  }}
+                  className="adm-select adm-select--lg"
+                >
+                  {editableUnits.map(({ floor, unit }) => {
+                    const open = isUnitAvailable(unit);
+                    const { photos, videos } = countUnitMedia(unit);
                     return (
-                      <div
-                        key={unit.id}
-                        className="adm-unit-select-btn adm-unit-select-btn--owner"
-                        title="বাড়িওয়ালার নিজস্ব বাসভবন"
-                      >
-                        <span className="adm-unit-select-btn__id">
-                          ইউনিট {unit.id} ({floor.nameBn})
-                        </span>
-                        <span className="adm-unit-select-btn__status">
-                          🏠 বাড়িওয়ালা
-                        </span>
-                      </div>
+                      <option key={unit.id} value={unit.id}>
+                        ইউনিট {unit.id} ({floor.nameBn}) — {open ? 'টু-লেট চালু' : 'ভাড়া হয়ে গেছে'} ·{' '}
+                        {toBanglaDigits(photos)} ছবি / {toBanglaDigits(videos)} ভিডিও
+                      </option>
                     );
-                  }
-
-                  const open = isUnitAvailable(unit);
-                  const active = unit.id === selectedUnit.id;
-                  const { photos, videos } = countUnitMedia(unit);
-
-                  return (
-                    <button
-                      key={unit.id}
-                      type="button"
-                      onClick={() => {
-                        setSelectedUnitId(unit.id);
-                        setQuotaNotice(null);
-                      }}
-                      className={`adm-unit-select-btn ${
-                        active ? 'adm-unit-select-btn--active' : ''
-                      } ${open ? 'adm-unit-select-btn--open' : ''}`}
-                      aria-pressed={active}
-                    >
-                      <span className="adm-unit-select-btn__id">
-                        ইউনিট {unit.id} ({floor.nameBn})
-                      </span>
-                      <span
-                        className={`adm-unit-select-btn__status ${
-                          open
-                            ? 'adm-unit-select-btn__status--open'
-                            : 'adm-unit-select-btn__status--occupied'
-                        }`}
-                      >
-                        {open ? '🟢 ভাড়া হবে (টু-লেট চালু)' : '⚪ ভাড়া হয়ে গেছে'}
-                      </span>
-                      <span className="adm-unit-select-btn__media">
-                        📸 {toBanglaDigits(photos)}টি ছবি • 🎥 {toBanglaDigits(videos)}টি ভিডিও
-                      </span>
-                    </button>
-                  );
-                })}
+                  })}
+                </select>
+                <ChevronDownIcon size={13} className="adm-select-chevron" />
               </div>
+
+              <Link to={`/flat/${selectedUnit.id}`} className="adm-ghost-btn" title="পাবলিক প্রিভিউ">
+                <span>প্রিভিউ</span>
+                <ArrowUpRightIcon size={12} />
+              </Link>
             </div>
-          ))}
-        </div>
-      </section>
-
-      {/* =====================================================================
-          STEP 2: GIANT LIVE "TO-LET" SWITCH & RENT TERMS BOX
-         ===================================================================== */}
-      <section
-        className="adm-puthi-card adm-tolet-control-card"
-        aria-label={`ইউনিট ${selectedUnit.id} টু-লেট স্ট্যাটাস ও ভাড়া নির্ধারণ`}
-      >
-        <div className="adm-puthi-card__inner-rule" aria-hidden="true" />
-
-        <div className="adm-tolet-control-card__top">
-          <div>
-            <span className="adm-selected-pill">
-              নির্বাচিত ফ্ল্যাট: ইউনিট {selectedUnit.id} ({selectedFloor.nameBn})
-            </span>
-            <h2 className="adm-step-title">
-              ২. ইউনিট {selectedUnit.id} কি এখন ভাড়া হবে (টু-লেট বিজ্ঞাপন চালু করবেন)?
-            </h2>
           </div>
 
-          <Link to={`/flat/${selectedUnit.id}`} className="adm-preview-link-btn">
-            👁️ পাবলিক পেজে ফ্ল্যাটটি কেমন দেখাচ্ছে দেখুন ↗
-          </Link>
-        </div>
-
-        {/* Giant 2-State Availability Switch */}
-        <div className="adm-giant-toggle-grid">
-          <button
-            type="button"
-            className={`adm-giant-toggle-btn adm-giant-toggle-btn--yes ${
-              isAvailable ? 'adm-giant-toggle-btn--yes-active' : ''
-            }`}
-            onClick={() => handleToggleAvailability(true)}
-            aria-pressed={isAvailable}
-          >
-            🟢 হ্যাঁ, ভাড়া হবে (পাবলিক সাইটে বিজ্ঞাপন ও ছবি দেখান)
-          </button>
-
-          <button
-            type="button"
-            className={`adm-giant-toggle-btn adm-giant-toggle-btn--no ${
-              !isAvailable ? 'adm-giant-toggle-btn--no-active' : ''
-            }`}
-            onClick={() => handleToggleAvailability(false)}
-            aria-pressed={!isAvailable}
-          >
-            ⚪ না, ভাড়া হয়ে গেছে (বিজ্ঞাপন ও ছবি লুকিয়ে রাখুন)
-          </button>
-        </div>
-
-        {/* Reassuring Live Effect Helper Banner */}
-        <div
-          className={`adm-effect-banner ${
-            isAvailable ? 'adm-effect-banner--open' : 'adm-effect-banner--closed'
-          }`}
-        >
-          {isAvailable
-            ? "✅ এই ফ্ল্যাটটি এখন হোম পেজে 'ক্লিক করুন' তীর চিহ্নসহ দেখাচ্ছে এবং ফ্লোর ম্যাপ ও ছবির পেজ দর্শকদের জন্য উন্মুক্ত আছে।"
-            : "🔒 এই ফ্ল্যাটের সকল ছবি ও ভিডিও সাধারণ দর্শকদের কাছ থেকে লুকানো আছে এবং ফ্লোর ম্যাপে 'ভাড়া হয়ে গেছে' দেখাচ্ছে।"}
-        </div>
-
-        {/* Rent & Available Month Quick Controls */}
-        <div className="adm-terms-editor-grid">
-          <div className="adm-term-box">
-            <label className="adm-term-box__label">
-              📅 কোন মাস থেকে ভাড়া শুরু হবে?
-            </label>
-            <div className="adm-month-pills">
-              {MONTH_PRESETS.map((preset) => {
-                const active = !customMonthMode && currentFromFullBn === preset.fullBn;
-                return (
-                  <button
-                    key={preset.fullBn}
-                    type="button"
-                    className={`adm-month-pill ${active ? 'adm-month-pill--active' : ''}`}
-                    onClick={() => handleSelectMonthPreset(preset)}
-                  >
-                    {preset.fullBn}
-                  </button>
-                );
-              })}
+          {/* Live 2-State To-Let Switch */}
+          <div className="adm-tolet-hero__switch">
+            <span className="adm-label">পাবলিক টু-লেট স্ট্যাটাস</span>
+            <div className="adm-seg-grid adm-seg-grid--2">
               <button
                 type="button"
-                className={`adm-month-pill ${customMonthMode ? 'adm-month-pill--active' : ''}`}
-                onClick={() => setCustomMonthMode((v) => !v)}
+                className={`adm-seg-btn ${isAvailable ? 'adm-seg-btn--jade' : ''}`}
+                onClick={() => handleToggleAvailability(true)}
+                aria-pressed={isAvailable}
               >
-                ✍️ অন্য মাস লিখুন
+                টু-লেট চালু (খালি)
+              </button>
+              <button
+                type="button"
+                className={`adm-seg-btn ${!isAvailable ? 'adm-seg-btn--active' : ''}`}
+                onClick={() => handleToggleAvailability(false)}
+                aria-pressed={!isAvailable}
+              >
+                ভাড়া হয়ে গেছে
               </button>
             </div>
+          </div>
+        </div>
 
-            {customMonthMode && (
-              <input
-                type="text"
-                value={currentFromFullBn}
-                onChange={(e) =>
-                  updateUnit(selectedUnit.id, {
-                    availableFromFullBn: e.target.value,
-                    availableFrom: e.target.value,
-                  })
-                }
-                placeholder="যেমন: জুন ২০২৭"
-                className="adm-custom-month-input"
-              />
-            )}
+        {/* Compact Quick Unit Strip */}
+        <div className="adm-quick-units">
+          {editableUnits.map(({ unit }) => {
+            const open = isUnitAvailable(unit);
+            const active = unit.id === selectedUnit.id;
+            return (
+              <button
+                key={unit.id}
+                type="button"
+                onClick={() => {
+                  setSelectedUnitId(unit.id);
+                  setQuotaNotice(null);
+                }}
+                className={[
+                  'adm-qunit',
+                  open && 'adm-qunit--open',
+                  active && 'adm-qunit--active',
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
+              >
+                {open && <span className="adm-qunit__dot" aria-hidden="true" />}
+                <span>{unit.id}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Compact 3-Column Terms Strip (Month Dropdown + Rent Stepper + Inclusive Bills) */}
+        <div className="adm-terms-strip">
+          <div className="adm-field">
+            <label htmlFor="adm-from-month" className="adm-label">ভাড়া শুরুর মাস</label>
+            <div className="adm-row-inline">
+              <div className="adm-select-wrap" style={{ flex: 1 }}>
+                <select
+                  id="adm-from-month"
+                  value={customMonthMode ? '__custom__' : matchedMonthOption}
+                  onChange={(e) => handleMonthDropdownChange(e.target.value)}
+                  className="adm-select"
+                >
+                  {MONTH_PRESETS.map((p) => (
+                    <option key={p.fullBn} value={p.fullBn}>
+                      {p.fullBn}
+                    </option>
+                  ))}
+                  <option value="__custom__">কাস্টম মাস লিখুন...</option>
+                </select>
+                <ChevronDownIcon size={12} className="adm-select-chevron" />
+              </div>
+
+              {(customMonthMode || matchedMonthOption === '__custom__') && (
+                <input
+                  type="text"
+                  value={currentFromFullBn}
+                  onChange={(e) =>
+                    updateUnit(selectedUnit.id, {
+                      availableFromFullBn: e.target.value,
+                      availableFrom: e.target.value,
+                    })
+                  }
+                  placeholder="যেমন: জুলাই ২০২৭"
+                  className="adm-input"
+                  style={{ maxWidth: 145 }}
+                />
+              )}
+            </div>
           </div>
 
-          <div className="adm-term-box">
-            <label htmlFor="admin-unit-rent-input" className="adm-term-box__label">
-              💰 মাসিক ভাড়া কত (৳)? ({formatTaka(currentRent)})
+          <div className="adm-field">
+            <label htmlFor="adm-unit-rent" className="adm-label">
+              মাসিক ভাড়া ({formatTaka(currentRent)})
             </label>
-            <div className="adm-rent-stepper">
+            <div className="adm-stepper">
               <button
                 type="button"
-                className="adm-step-btn adm-step-btn--minus"
+                className="adm-stepper__btn"
                 onClick={() => handleRentStep(-500)}
               >
-                ➖ ৫০০ কমান
+                −৫০০
               </button>
-
               <input
-                id="admin-unit-rent-input"
+                id="adm-unit-rent"
                 type="text"
                 inputMode="numeric"
                 value={toBanglaDigits(currentRent)}
                 onChange={(e) => handleRentInputChange(e.target.value)}
-                className="adm-rent-stepper__input"
+                className="adm-stepper__input"
               />
-
               <button
                 type="button"
-                className="adm-step-btn adm-step-btn--plus"
+                className="adm-stepper__btn"
                 onClick={() => handleRentStep(500)}
               >
-                ➕ ৫০০ বাড়ান
+                +৫০০
               </button>
             </div>
+          </div>
 
-            <label className="adm-inclusive-toggle">
+          <div className="adm-field adm-field--end">
+            <label className="adm-check-pill">
               <input
                 type="checkbox"
                 checked={inclusiveBills}
                 onChange={(e) =>
-                  updateUnit(selectedUnit.id, {
-                    inclusiveBills: e.target.checked,
-                  })
+                  updateUnit(selectedUnit.id, { inclusiveBills: e.target.checked })
                 }
               />
-              <span>✅ গ্যাস, পানি ও ময়লার বিল এই ভাড়ার মধ্যেই অন্তর্ভুক্ত</span>
+              <span>গ্যাস, পানি ও ময়লা বিল ভাড়ার অন্তর্ভুক্ত</span>
             </label>
           </div>
         </div>
       </section>
 
       {/* =====================================================================
-          STEP 3: REAL GOOGLE DRIVE FOLDER CONNECTION & AUTO-SYNC
+          2. COMPACT DRIVE SYNC BAR + COLLAPSIBLE MAIN WALKTHROUGH VIDEO
          ===================================================================== */}
-      <section
-        className="adm-puthi-card adm-drive-sync-card"
-        aria-label="গুগল ড্রাইভ ফোল্ডার কানেকশন ও অটো-সিঙ্ক"
-      >
-        <div className="adm-puthi-card__inner-rule" aria-hidden="true" />
-
-        <div className="adm-drive-status-bar">
-          <span
-            className={`adm-drive-conn-pill ${
-              driveStatus.connected
-                ? 'adm-drive-conn-pill--ok'
-                : 'adm-drive-conn-pill--off'
-            }`}
-          >
-            {driveStatus.connected
-              ? `🟢 গুগল ড্রাইভ সংযুক্ত (${
-                  driveStatus.authMode === 'oauth2' ? 'OAuth2' : 'Service Account'
-                })`
-              : '⚠️ গুগল ড্রাইভ সার্ভার পাওয়া যায়নি (পোর্ট ৪০০০)'}
-          </span>
-
-          {driveStatus.rootFolderUrl && (
-            <a
-              href={driveStatus.rootFolderUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="adm-drive-open-link"
+      <section className="adm-panel">
+        <div className="adm-drive-bar">
+          <div className="adm-drive-bar__left">
+            <span
+              className={`adm-status-chip ${
+                driveStatus.connected ? 'adm-status-chip--jade' : 'adm-status-chip--amber'
+              }`}
             >
-              📁 {driveStatus.rootFolderName || 'All flats images and video'} খুলুন ↗
-            </a>
-          )}
-
-          {unitDriveUrl && (
-            <a
-              href={unitDriveUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="adm-drive-open-link"
-            >
-              📂 ইউনিট {selectedUnit.id}-এর ড্রাইভ ফোল্ডার খুলুন ↗
-            </a>
-          )}
-        </div>
-
-        <div className="adm-drive-sync-card__header">
-          <div>
-            <h2 className="adm-step-title">
-              ৩. 📂 গুগল ড্রাইভ ফোল্ডার কানেকশন ও অটো-সিঙ্ক
-            </h2>
-            <p className="adm-drive-path-badge">
-              📁 <strong>ড্রাইভ ফোল্ডার পাথ:</strong>{' '}
-              <code>{getDriveFolderHierarchyLabel(selectedFloor, selectedUnit.id)}</code>
-            </p>
+              {driveStatus.connected ? 'ড্রাইভ সংযুক্ত' : 'ড্রাইভ অফলাইন'}
+            </span>
+            <span className="adm-drive-bar__path">
+              {selectedFloor.nameBn} / ইউনিট {selectedUnit.id}
+            </span>
+            {unitDriveUrl && (
+              <a
+                href={unitDriveUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="adm-inline-link"
+              >
+                <FolderIcon size={12} />
+                <span>ড্রাইভ ফোল্ডার</span>
+                <ArrowUpRightIcon size={11} />
+              </a>
+            )}
           </div>
 
-          <div className="adm-drive-sync-btns">
+          <div className="adm-drive-bar__actions">
             <button
               type="button"
-              className="adm-sync-drive-btn"
+              className="adm-btn adm-btn--ghost adm-btn--xs"
+              onClick={() => setShowFolderUrlInput((v) => !v)}
+            >
+              <span>ফোল্ডার লিংক</span>
+              <ChevronDownIcon size={11} className={showFolderUrlInput ? 'adm-rot-180' : ''} />
+            </button>
+            <button
+              type="button"
+              className="adm-btn adm-btn--jade adm-btn--xs"
               onClick={handleSyncSingleUnit}
               disabled={syncingUnit || syncingAll}
             >
-              {syncingUnit
-                ? `⏳ ইউনিট ${selectedUnit.id} সিঙ্ক হচ্ছে...`
-                : `🔄 ইউনিট ${selectedUnit.id}-এর ছবি ও ভিডিও সিঙ্ক করুন`}
+              <RefreshIcon size={11} />
+              <span>{syncingUnit ? 'সিঙ্ক হচ্ছে...' : `${selectedUnit.id} সিঙ্ক`}</span>
             </button>
-
             <button
               type="button"
-              className="adm-sync-all-btn"
+              className="adm-btn adm-btn--ghost adm-btn--xs"
               onClick={handleSyncAllUnits}
               disabled={syncingUnit || syncingAll}
             >
-              {syncingAll
-                ? '⏳ সব ফ্ল্যাট সিঙ্ক হচ্ছে...'
-                : '🔄 সব ফ্ল্যাট একসাথে সিঙ্ক করুন'}
+              <RefreshIcon size={11} />
+              <span>{syncingAll ? 'সব সিঙ্ক হচ্ছে...' : 'সব সিঙ্ক'}</span>
             </button>
           </div>
         </div>
 
-        <div className="adm-drive-folder-input-row">
-          <label htmlFor="unit-drive-folder-url" className="adm-drive-folder-input-row__lbl">
-            🔗 ইউনিট {selectedUnit.id}-এর গুগল ড্রাইভ ফোল্ডার লিংক / ID (স্বয়ংক্রিয়ভাবে পাওয়া):
-          </label>
-          <input
-            id="unit-drive-folder-url"
-            type="text"
-            value={selectedUnit.driveFolderUrl || ''}
-            onChange={(e) =>
-              updateUnit(selectedUnit.id, { driveFolderUrl: e.target.value })
-            }
-            placeholder="https://drive.google.com/drive/folders/..."
-            className="adm-drive-folder-input-row__input"
-          />
-        </div>
-
-        {/* Helpful Google Drive Service Account Quota Notice (only shown if Google returns storageQuotaExceeded) */}
-        {quotaNotice && (
-          <div className="adm-quota-notice" role="alert">
-            <p className="adm-quota-notice__title">
-              ⚠️ গুগল ড্রাইভ সরাসরি আপলোড সীমাবদ্ধতা ({quotaNotice.roomName})
-            </p>
-            <p className="adm-quota-notice__desc">{quotaNotice.messageBn}</p>
-            <div className="adm-quota-notice__actions">
-              {quotaNotice.folderUrl && (
-                <a
-                  href={quotaNotice.folderUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="adm-quota-notice__open-btn"
-                >
-                  📁 সরাসরি এই ড্রাইভ ফোল্ডারে ছবি/ভিডিও রাখুন ↗
-                </a>
-              )}
-              <button
-                type="button"
-                className="adm-quota-notice__sync-btn"
-                onClick={handleSyncSingleUnit}
-              >
-                🔄 রেখে দিয়েছি — এখনই সিঙ্ক করুন
-              </button>
-            </div>
+        {showFolderUrlInput && (
+          <div className="adm-subpanel" style={{ marginTop: 10 }}>
+            <input
+              type="text"
+              value={selectedUnit.driveFolderUrl || ''}
+              onChange={(e) =>
+                updateUnit(selectedUnit.id, { driveFolderUrl: e.target.value })
+              }
+              placeholder="ইউনিট গুগল ড্রাইভ ফোল্ডার লিংক বা ID..."
+              className="adm-input"
+            />
           </div>
         )}
+
+        {quotaNotice && (
+          <div className="adm-alert-strip adm-alert-strip--amber" style={{ marginTop: 10 }}>
+            <span>{quotaNotice.messageBn}</span>
+            {quotaNotice.folderUrl && (
+              <a href={quotaNotice.folderUrl} target="_blank" rel="noreferrer" className="adm-inline-link">
+                ড্রাইভ ফোল্ডার খুলুন ↗
+              </a>
+            )}
+          </div>
+        )}
+
+        {/* Main Walkthrough Video Accordion Sub-section */}
+        <div className="adm-divider" />
+
+        <div className="adm-sec-toggle-head">
+          <button
+            type="button"
+            className="adm-sec-toggle-btn"
+            onClick={() => setShowVideoPanel((v) => !v)}
+            aria-expanded={showVideoPanel}
+          >
+            <VideoIcon size={14} />
+            <span>মেইন ওয়াকথ্রু ভিডিও</span>
+            <span className={`adm-status-chip ${hasMainVideo ? 'adm-status-chip--jade' : 'adm-status-chip--muted'}`}>
+              {hasMainVideo ? 'যুক্ত আছে' : 'নেই'}
+            </span>
+            <ChevronDownIcon size={13} className={showVideoPanel ? 'adm-rot-180' : ''} />
+          </button>
+        </div>
+
+        <div className={`adm-collapse ${showVideoPanel ? 'adm-collapse--open' : ''}`}>
+          <div className="adm-collapse__inner">
+            {hasMainVideo && !replacingMainVideo ? (
+              <div className="adm-video-compact">
+                <video
+                  src={
+                    selectedUnit.driveVideoId
+                      ? `/api/drive/stream/${encodeURIComponent(selectedUnit.driveVideoId)}`
+                      : selectedUnit.mainVideoUrl
+                  }
+                  controls
+                  playsInline
+                  preload="metadata"
+                  className="adm-video-compact__player"
+                />
+                <div className="adm-video-compact__meta">
+                  <strong>{selectedUnit.mainVideoFileName || 'মেইন ফ্ল্যাট ভিডিও'}</strong>
+                  <small>ফ্ল্যাট পেজের শুরুতে বড় ভিডিও প্লেয়ারে প্রদর্শিত হচ্ছে</small>
+                  <div className="adm-action-pair" style={{ marginTop: 6 }}>
+                    <button
+                      type="button"
+                      className="adm-btn adm-btn--ghost adm-btn--xs"
+                      onClick={() => setReplacingMainVideo(true)}
+                    >
+                      <RefreshIcon size={11} />
+                      <span>পরিবর্তন</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="adm-btn adm-btn--danger adm-btn--xs"
+                      onClick={handleDeleteMainVideo}
+                    >
+                      <TrashIcon size={11} />
+                      <span>মুছুন</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="adm-upload-split">
+                <label className="adm-dropzone-compact">
+                  <input
+                    type="file"
+                    accept="video/*"
+                    onChange={handleMainVideoFileUpload}
+                    disabled={uploadingMainVideo}
+                    className="adm-sr-only"
+                  />
+                  <UploadIcon size={15} />
+                  <span>
+                    {uploadingMainVideo
+                      ? 'ড্রাইভে আপলোড হচ্ছে...'
+                      : 'ফোন/কম্পিউটার থেকে মেইন ভিডিও (.mp4) আপলোড'}
+                  </span>
+                </label>
+
+                <div className="adm-row-inline">
+                  <input
+                    type="text"
+                    value={mainDriveLinkInput}
+                    onChange={(e) => setMainDriveLinkInput(e.target.value)}
+                    placeholder="অথবা গুগল ড্রাইভ ভিডিও লিংক পেস্ট করুন..."
+                    className="adm-input"
+                  />
+                  <button
+                    type="button"
+                    className="adm-btn adm-btn--gold adm-btn--sm"
+                    onClick={handleSaveMainDriveLink}
+                  >
+                    যুক্ত করুন
+                  </button>
+                  {hasMainVideo && (
+                    <button
+                      type="button"
+                      className="adm-btn adm-btn--ghost adm-btn--sm"
+                      onClick={() => setReplacingMainVideo(false)}
+                    >
+                      বাতিল
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
       </section>
 
       {/* =====================================================================
-          STEP 4: MAIN WALKTHROUGH VIDEO MANAGER
+          3. ROOM FOLDERS & PHOTOS/VIDEOS (ADD-ROOM DROPDOWN + COMPACT CARDS)
          ===================================================================== */}
-      <section
-        className="adm-puthi-card adm-main-video-card"
-        aria-label="পুরো ফ্ল্যাটের মেইন ভিডিও নিয়ন্ত্রণ"
-      >
-        <div className="adm-puthi-card__inner-rule" aria-hidden="true" />
-
-        <div className="adm-main-video-card__header">
+      <section className="adm-panel">
+        <div className="adm-rooms-top">
           <div>
-            <h2 className="adm-step-title">
-              ৪. 🎥 পুরো ফ্ল্যাটের মেইন ভিডিও (<code>Drive/{selectedUnit.id}/full_video.mp4</code>)
+            <h2 className="adm-panel-title">
+              রুম অনুযায়ী ছবি ও ভিডিও ({toBanglaDigits(unitSections.length)}টি রুম)
             </h2>
-            <p className="adm-sub-note">
-              এই ভিডিওটি ফ্ল্যাটের বিস্তারিত পেজের একদম শুরুতে বড় প্লেয়ারে দেখাবে। মেইন ভিডিও না থাকলে বক্সটি স্বয়ংক্রিয়ভাবে লুকানো থাকবে।
+            <p className="adm-panel-sub">
+              ড্রপডাউন থেকে নতুন রুম যোগ করুন অথবা যেকোনো রুমে ছবি/ভিডিও আপলোড করুন
             </p>
           </div>
-        </div>
 
-        {hasMainVideo && !replacingMainVideo ? (
-          <div className="adm-main-video-preview-wrap">
-            <div className="adm-main-video-player">
-              <video
-                src={
-                  selectedUnit.driveVideoId
-                    ? `/api/drive/stream/${encodeURIComponent(selectedUnit.driveVideoId)}`
-                    : selectedUnit.mainVideoUrl
-                }
-                poster={
-                  selectedUnit.driveVideoId
-                    ? `/api/drive/image/${encodeURIComponent(selectedUnit.driveVideoId)}`
-                    : undefined
-                }
-                controls
-                playsInline
-                preload="metadata"
-              />
+          {/* Clean Add-Room Dropdown instead of 8 huge wrapping buttons */}
+          <div className="adm-add-room-bar">
+            <div className="adm-select-wrap">
+              <select
+                value={roomPresetSelect}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val === '__custom__') {
+                    setRoomPresetSelect('__custom__');
+                    return;
+                  }
+                  setRoomPresetSelect('');
+                  const preset = presetRoomButtons.find((p) => p.titleBn === val);
+                  if (preset) {
+                    handleAddRoomSection(preset.titleBn, preset.category);
+                  }
+                }}
+                disabled={creatingRoom}
+                aria-label="নতুন রুম ফোল্ডার যোগ করুন"
+                className="adm-select"
+              >
+                <option value="">+ নতুন রুম ফোল্ডার যোগ করুন...</option>
+                {presetRoomButtons.map((p) => (
+                  <option key={p.titleBn} value={p.titleBn}>
+                    {p.titleBn}
+                  </option>
+                ))}
+                <option value="__custom__">নিজের মতো নাম লিখুন...</option>
+              </select>
+              <ChevronDownIcon size={12} className="adm-select-chevron" />
             </div>
 
-            <div className="adm-main-video-actions">
-              <button
-                type="button"
-                className="adm-replace-video-btn"
-                onClick={() => setReplacingMainVideo(true)}
-              >
-                🔄 ভিডিও পরিবর্তন করুন
-              </button>
-              <button
-                type="button"
-                className="adm-delete-video-btn"
-                onClick={handleDeleteMainVideo}
-              >
-                🗑️ মেইন ভিডিও মুছে ফেলুন
-              </button>
-            </div>
-          </div>
-        ) : (
-          <div className="adm-main-video-upload-box">
-            <label className="adm-upload-dropzone">
-              <input
-                type="file"
-                accept="video/*"
-                onChange={handleMainVideoFileUpload}
-                disabled={uploadingMainVideo}
-                className="adm-sr-file-input"
-              />
-              <span className="adm-upload-dropzone__icon" aria-hidden="true">
-                📤
-              </span>
-              <span className="adm-upload-dropzone__title">
-                {uploadingMainVideo
-                  ? `⏳ গুগল ড্রাইভে (Drive/${selectedUnit.id}/full_video.mp4) আপলোড হচ্ছে...`
-                  : '📤 ফোন বা কম্পিউটার থেকে মেইন ভিডিও ফাইল সিলেক্ট করুন (.mp4)'}
-              </span>
-              <span className="adm-upload-dropzone__sub">
-                এখানে চাপ দিয়ে আপনার গ্যালারি বা ফোল্ডার থেকে ভিডিওটি বেছে নিন
-              </span>
-            </label>
-
-            <div className="adm-drive-link-inline">
-              <label htmlFor="main-video-drive-link" className="adm-drive-link-inline__lbl">
-                অথবা গুগল ড্রাইভ ভিডিওর লিংক / File ID পেস্ট করুন:
-              </label>
-              <div className="adm-drive-link-inline__row">
+            {roomPresetSelect === '__custom__' && (
+              <div className="adm-row-inline">
                 <input
-                  id="main-video-drive-link"
                   type="text"
-                  value={mainDriveLinkInput}
-                  onChange={(e) => setMainDriveLinkInput(e.target.value)}
-                  placeholder="https://drive.google.com/file/d/.../view"
-                  className="adm-drive-link-inline__input"
+                  value={customRoomTitle}
+                  onChange={(e) => setCustomRoomTitle(e.target.value)}
+                  placeholder="রুমের নাম লিখুন..."
+                  className="adm-input"
                 />
                 <button
                   type="button"
-                  className="adm-drive-link-inline__btn"
-                  onClick={handleSaveMainDriveLink}
+                  disabled={creatingRoom}
+                  className="adm-btn adm-btn--gold adm-btn--sm"
+                  onClick={() => handleAddRoomSection(customRoomTitle, 'custom')}
                 >
-                  ➕ ভিডিও যুক্ত করুন
+                  <PlusIcon size={12} />
+                  <span>তৈরি</span>
                 </button>
-                {hasMainVideo && (
-                  <button
-                    type="button"
-                    className="adm-drive-link-inline__cancel"
-                    onClick={() => setReplacingMainVideo(false)}
-                  >
-                    বাতিল
-                  </button>
-                )}
               </div>
-            </div>
+            )}
           </div>
-        )}
-      </section>
-
-      {/* =====================================================================
-          STEP 5: ROOM-BY-ROOM MEDIA SECTIONS (REAL GOOGLE DRIVE SUBFOLDERS)
-         ===================================================================== */}
-      <section
-        className="adm-puthi-card adm-rooms-manager-card"
-        aria-label="রুম অনুযায়ী ছবি ও ভিডিও সাজান"
-      >
-        <div className="adm-puthi-card__inner-rule" aria-hidden="true" />
-
-        <h2 className="adm-step-title">
-          ৫. 📸 রুম অনুযায়ী ছবি ও ভিডিও সাজান (ইউনিট {selectedUnit.id})
-        </h2>
-        <p className="adm-sub-note">
-          নিচের যেকোনো রুমের বাটনে চাপ দিলে সরাসরি গুগল ড্রাইভে (<code>{selectedUnit.id}/</code>) ওই নামের সাব-ফোল্ডার তৈরি হবে।
-        </p>
-
-        {/* A. 1-Click Preset Room Section Creator */}
-        <div className="adm-preset-rooms-box">
-          <span className="adm-preset-rooms-box__label">
-            ➕ ১-ক্লিকে গুগল ড্রাইভে নতুন রুমের ফোল্ডার যোগ করুন:
-          </span>
-          <div className="adm-preset-chips">
-            {presetRoomButtons.map((preset) => (
-              <button
-                key={preset.titleBn}
-                type="button"
-                disabled={creatingRoom}
-                className="adm-preset-room-btn"
-                onClick={() => handleAddRoomSection(preset.titleBn, preset.category)}
-              >
-                ➕ {preset.titleBn}
-              </button>
-            ))}
-
-            <button
-              type="button"
-              className="adm-preset-room-btn adm-preset-room-btn--custom"
-              onClick={() => setShowCustomRoomInput((v) => !v)}
-            >
-              ✍️ নিজের মতো নাম লিখে যোগ করুন
-            </button>
-          </div>
-
-          {showCustomRoomInput && (
-            <div className="adm-custom-room-row">
-              <input
-                type="text"
-                value={customRoomTitle}
-                onChange={(e) => setCustomRoomTitle(e.target.value)}
-                placeholder="রুম বা সেকশনের নাম লিখুন (যেমন: ছাদ বা গ্যারেজ)"
-                className="adm-custom-room-row__input"
-              />
-              <button
-                type="button"
-                disabled={creatingRoom}
-                className="adm-custom-room-row__add"
-                onClick={() => handleAddRoomSection(customRoomTitle, 'custom')}
-              >
-                {creatingRoom ? '⏳ তৈরি হচ্ছে...' : '➕ ড্রাইভ ফোল্ডার তৈরি করুন'}
-              </button>
-            </div>
-          )}
         </div>
 
-        {/* B. Room Section Cards List */}
         {unitSections.length === 0 ? (
-          <div className="adm-empty-room-note">
-            ইউনিট {selectedUnit.id}-এর গুগল ড্রাইভ ফোল্ডারে এখনো কোনো রুম ফোল্ডার নেই। উপরের বাটন থেকে রুম ফোল্ডার তৈরি করুন।
+          <div className="adm-empty-state">
+            এই ইউনিটে এখনো কোনো রুম ফোল্ডার নেই। উপরের ড্রপডাউন থেকে রুম যোগ করুন।
           </div>
         ) : (
-          <div className="adm-room-section-list">
+          <div className="adm-room-list">
             {unitSections.map((section, secIndex) => {
               const imgCount = section.items.filter((i) => i.type !== 'video').length;
               const vidCount = section.items.filter((i) => i.type === 'video').length;
+              const isCollapsed = Boolean(collapsedSecIds[section.id]);
               const isEditingTitle = editingSecId === section.id;
               const isConfirmingDelete = confirmDeleteSecId === section.id;
               const isUploadingHere = uploadingSecId === section.id;
               const isLinkPanelOpen = openLinkPanelSecId === section.id;
-              const roomDriveUrl = section.driveFolderId
-                ? `https://drive.google.com/drive/folders/${section.driveFolderId}`
-                : unitDriveUrl;
 
               return (
-                <article key={section.id} className="adm-room-sec-card">
-                  {/* 1. Section Header Bar */}
-                  <div className="adm-room-sec-card__header">
-                    <div className="adm-room-sec-card__title-wrap">
-                      {isEditingTitle ? (
-                        <div className="adm-sec-rename-row">
-                          <input
-                            type="text"
-                            value={editingSecTitle}
-                            onChange={(e) => setEditingSecTitle(e.target.value)}
-                            className="adm-sec-rename-row__input"
-                          />
-                          <button
-                            type="button"
-                            className="adm-sec-rename-row__save"
-                            onClick={() => handleSaveSectionRename(section)}
-                          >
-                            ✅ সেভ
-                          </button>
-                          <button
-                            type="button"
-                            className="adm-sec-rename-row__cancel"
-                            onClick={() => setEditingSecId(null)}
-                          >
-                            বাতিল
-                          </button>
-                        </div>
-                      ) : (
-                        <>
-                          <h3 className="adm-room-sec-card__title">
-                            {toBanglaDigits(secIndex + 1)}. {section.titleBn}
-                          </h3>
-                          <button
-                            type="button"
-                            className="adm-sec-small-btn"
-                            onClick={() => {
-                              setEditingSecId(section.id);
-                              setEditingSecTitle(section.titleBn);
-                            }}
-                          >
-                            ✏️ নাম পরিবর্তন
-                          </button>
-                        </>
-                      )}
+                <article key={section.id} className="adm-room-box">
+                  <div className="adm-room-box__head">
+                    <div className="adm-room-box__title-group">
+                      <button
+                        type="button"
+                        className="adm-room-collapse-trigger"
+                        onClick={() =>
+                          setCollapsedSecIds((prev) => ({
+                            ...prev,
+                            [section.id]: !prev[section.id],
+                          }))
+                        }
+                        aria-expanded={!isCollapsed}
+                      >
+                        <ChevronDownIcon
+                          size={13}
+                          className={isCollapsed ? 'adm-rot-neg90' : ''}
+                        />
+                        <strong>
+                          {toBanglaDigits(secIndex + 1)}. {section.titleBn}
+                        </strong>
+                      </button>
 
-                      <span className="adm-sec-count-badge">
-                        🖼️ {toBanglaDigits(imgCount)}টি ছবি • 🎥 {toBanglaDigits(vidCount)}টি ভিডিও
+                      <span className="adm-mini-badge">
+                        {toBanglaDigits(imgCount)} ছবি · {toBanglaDigits(vidCount)} ভিডিও
                       </span>
-
-                      {roomDriveUrl && (
-                        <a
-                          href={roomDriveUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="adm-sec-drive-link"
-                        >
-                          📁 ড্রাইভ ফোল্ডার ↗
-                        </a>
-                      )}
                     </div>
 
-                    {/* Reorder & Delete Section Buttons */}
-                    <div className="adm-room-sec-card__controls">
+                    <div className="adm-room-box__tools">
+                      <label className="adm-btn adm-btn--jade adm-btn--xs">
+                        <input
+                          type="file"
+                          multiple
+                          accept="image/*,video/*"
+                          disabled={Boolean(uploadingSecId)}
+                          onChange={(e) => {
+                            handleMultiFileUploadToSection(section, e.target.files);
+                            e.target.value = '';
+                          }}
+                          className="adm-sr-only"
+                        />
+                        <UploadIcon size={11} />
+                        <span>{isUploadingHere ? 'আপলোড...' : 'আপলোড'}</span>
+                      </label>
+
                       <button
                         type="button"
-                        className="adm-sec-ctrl-btn"
-                        onClick={() => handleMoveSection(secIndex, -1)}
+                        className="adm-btn adm-btn--ghost adm-btn--xs"
+                        onClick={() =>
+                          setOpenLinkPanelSecId(isLinkPanelOpen ? null : section.id)
+                        }
+                      >
+                        লিংক
+                      </button>
+
+                      <button
+                        type="button"
+                        className="adm-icon-btn adm-icon-btn--xs"
+                        title="নাম পরিবর্তন"
+                        onClick={() => {
+                          setEditingSecId(section.id);
+                          setEditingSecTitle(section.titleBn);
+                        }}
+                      >
+                        <EditIcon size={11} />
+                      </button>
+
+                      <button
+                        type="button"
+                        className="adm-icon-btn adm-icon-btn--xs"
+                        title="উপরে নিন"
                         disabled={secIndex === 0}
+                        onClick={() => handleMoveSection(secIndex, -1)}
                       >
-                        ⬆️ উপরে নিন
+                        ↑
                       </button>
                       <button
                         type="button"
-                        className="adm-sec-ctrl-btn"
-                        onClick={() => handleMoveSection(secIndex, 1)}
+                        className="adm-icon-btn adm-icon-btn--xs"
+                        title="নিচে নামান"
                         disabled={secIndex === unitSections.length - 1}
+                        onClick={() => handleMoveSection(secIndex, 1)}
                       >
-                        ⬇️ নিচে নামান
+                        ↓
                       </button>
+
                       <button
                         type="button"
-                        className="adm-sec-ctrl-btn adm-sec-ctrl-btn--delete"
+                        className="adm-icon-btn adm-icon-btn--xs adm-icon-btn--danger"
+                        title="রুম মুছুন"
                         onClick={() => setConfirmDeleteSecId(section.id)}
                       >
-                        🗑️ পুরো রুম সেকশন মুছুন
+                        <TrashIcon size={11} />
                       </button>
                     </div>
                   </div>
 
-                  {/* Section Delete Confirmation Dialog */}
+                  {isEditingTitle && (
+                    <div className="adm-row-inline" style={{ marginTop: 8 }}>
+                      <input
+                        type="text"
+                        value={editingSecTitle}
+                        onChange={(e) => setEditingSecTitle(e.target.value)}
+                        className="adm-input"
+                      />
+                      <button
+                        type="button"
+                        className="adm-btn adm-btn--jade adm-btn--xs"
+                        onClick={() => handleSaveSectionRename(section)}
+                      >
+                        <CheckIcon size={11} /> সেভ
+                      </button>
+                      <button
+                        type="button"
+                        className="adm-btn adm-btn--ghost adm-btn--xs"
+                        onClick={() => setEditingSecId(null)}
+                      >
+                        বাতিল
+                      </button>
+                    </div>
+                  )}
+
                   {isConfirmingDelete && (
-                    <div className="adm-sec-delete-confirm" role="alert">
-                      <p>
-                        ⚠️ আপনি কি নিশ্চিত <strong>&ldquo;{section.titleBn}&rdquo;</strong>-এর সেকশন ও এর ভেতরের সব ছবি/ভিডিও গুগল ড্রাইভ থেকে মুছে ফেলতে চান?
-                      </p>
-                      <div className="adm-sec-delete-confirm__btns">
+                    <div className="adm-inline-confirm" style={{ marginTop: 8 }}>
+                      <span>&ldquo;{section.titleBn}&rdquo; রুম ফোল্ডারটি মুছে ফেলবেন?</span>
+                      <div>
                         <button
                           type="button"
-                          className="adm-reset-confirm__yes"
+                          className="adm-btn adm-btn--danger adm-btn--xs"
                           onClick={() => handleDeleteSection(section)}
                         >
-                          হ্যাঁ, মুছে ফেলুন
+                          হ্যাঁ, মুছুন
                         </button>
                         <button
                           type="button"
-                          className="adm-reset-confirm__no"
+                          className="adm-btn adm-btn--ghost adm-btn--xs"
                           onClick={() => setConfirmDeleteSecId(null)}
                         >
-                          না, থাকুক
+                          বাতিল
                         </button>
                       </div>
                     </div>
                   )}
-
-                  {/* 2. Grid of Existing Photos & Videos Inside This Room */}
-                  {section.items.length > 0 ? (
-                    <div className="adm-room-media-grid">
-                      {section.items.map((item) => {
-                        const isVideo = item.type === 'video';
-                        const imageProxyUrl = resolveDriveImageUrl(item);
-                        const videoStreamSrc = item.driveFileId
-                          ? `/api/drive/stream/${encodeURIComponent(item.driveFileId)}`
-                          : item.url || item.previewUrl;
-
-                        return (
-                          <div key={item.id} className="adm-media-item-card">
-                            <div className="adm-media-item-card__preview">
-                              {isVideo ? (
-                                <video
-                                  src={videoStreamSrc}
-                                  poster={item.driveFileId ? imageProxyUrl : undefined}
-                                  controls
-                                  playsInline
-                                  preload="metadata"
-                                />
-                              ) : (
-                                <img
-                                  src={imageProxyUrl}
-                                  alt={item.labelBn || section.titleBn}
-                                  loading="lazy"
-                                />
-                              )}
-
-                              <span
-                                className={`adm-media-type-badge ${
-                                  isVideo
-                                    ? 'adm-media-type-badge--video'
-                                    : 'adm-media-type-badge--image'
-                                }`}
-                              >
-                                {isVideo ? '🎥 ভিডিও' : '🖼️ ছবি'}
-                              </span>
-
-                              {!isVideo && (
-                                <button
-                                  type="button"
-                                  className="adm-media-zoom-btn"
-                                  onClick={() =>
-                                    setLightboxImage({
-                                      src: imageProxyUrl,
-                                      caption: item.labelBn || section.titleBn,
-                                    })
-                                  }
-                                >
-                                  🔍 বড় করে দেখুন
-                                </button>
-                              )}
-
-                              <button
-                                type="button"
-                                className="adm-media-delete-btn"
-                                onClick={() => handleDeleteMediaItem(section, item)}
-                              >
-                                🗑️ ডিলিট
-                              </button>
-                            </div>
-
-                            <input
-                              type="text"
-                              value={item.labelBn || ''}
-                              onChange={(e) =>
-                                handleUpdateItemCaption(
-                                  section.id,
-                                  item.id,
-                                  e.target.value
-                                )
-                              }
-                              placeholder="ছবির সংক্ষিপ্ত ক্যাপশন (ঐচ্ছিক)"
-                              className="adm-media-caption-input"
-                            />
-                          </div>
-                        );
-                      })}
-                    </div>
-                  ) : (
-                    <p className="adm-empty-room-note">
-                      এই রুমে এখনো কোনো ছবি বা ভিডিও নেই। নিচের বাটনে চাপ দিয়ে যোগ করুন।
-                    </p>
-                  )}
-
-                  {/* 3. Add New Photos or Videos to This Room */}
-                  <div className="adm-room-add-zone">
-                    <label className="adm-room-upload-btn">
-                      <input
-                        type="file"
-                        multiple
-                        accept="image/*,video/*"
-                        disabled={Boolean(uploadingSecId)}
-                        onChange={(e) => {
-                          handleMultiFileUploadToSection(section, e.target.files);
-                          e.target.value = '';
-                        }}
-                        className="adm-sr-file-input"
-                      />
-                      {isUploadingHere
-                        ? `⏳ গুগল ড্রাইভে (${selectedUnit.id}/${section.titleBn}) আপলোড হচ্ছে...`
-                        : '📷 🎥 ফোন বা কম্পিউটার থেকে এই রুমের ছবি ও ভিডিও যোগ করুন (একাধিক সিলেক্ট করা যাবে)'}
-                    </label>
-
-                    <button
-                      type="button"
-                      className="adm-room-link-toggle-btn"
-                      onClick={() =>
-                        setOpenLinkPanelSecId(isLinkPanelOpen ? null : section.id)
-                      }
-                    >
-                      🔗 গুগল ড্রাইভের ছবি বা ভিডিওর লিংক যোগ করুন
-                    </button>
-                  </div>
 
                   {isLinkPanelOpen && (
-                    <div className="adm-room-link-panel">
-                      <div className="adm-room-link-panel__types">
-                        <button
-                          type="button"
-                          className={`adm-type-pill ${
-                            newLinkType === 'image' ? 'adm-type-pill--active' : ''
-                          }`}
-                          onClick={() => setNewLinkType('image')}
+                    <div className="adm-subpanel" style={{ marginTop: 8 }}>
+                      <div className="adm-row-inline">
+                        <select
+                          value={newLinkType}
+                          onChange={(e) => setNewLinkType(e.target.value)}
+                          className="adm-select"
+                          style={{ width: 92 }}
                         >
-                          🖼️ ছবি (Image)
-                        </button>
-                        <button
-                          type="button"
-                          className={`adm-type-pill ${
-                            newLinkType === 'video' ? 'adm-type-pill--active' : ''
-                          }`}
-                          onClick={() => setNewLinkType('video')}
-                        >
-                          🎥 ভিডিও (Video)
-                        </button>
-                      </div>
-
-                      <div className="adm-room-link-panel__inputs">
+                          <option value="image">ছবি</option>
+                          <option value="video">ভিডিও</option>
+                        </select>
                         <input
                           type="text"
                           value={newLinkUrl}
                           onChange={(e) => setNewLinkUrl(e.target.value)}
-                          placeholder="গুগল ড্রাইভ শেয়ার লিংক বা File ID পেস্ট করুন..."
-                          className="adm-room-link-panel__url"
+                          placeholder="ড্রাইভ শেয়ার লিংক বা File ID..."
+                          className="adm-input"
+                          style={{ flex: 2 }}
                         />
                         <input
                           type="text"
                           value={newLinkCaption}
                           onChange={(e) => setNewLinkCaption(e.target.value)}
                           placeholder="ক্যাপশন (ঐচ্ছিক)"
-                          className="adm-room-link-panel__caption"
+                          className="adm-input"
+                          style={{ flex: 1 }}
                         />
                         <button
                           type="button"
-                          className="adm-room-link-panel__submit"
+                          className="adm-btn adm-btn--gold adm-btn--xs"
                           onClick={() => handleAddDriveLinkToSection(section.id)}
                         >
-                          ➕ এই রুমে যুক্ত করুন
+                          যুক্ত করুন
                         </button>
                       </div>
+                    </div>
+                  )}
+
+                  {!isCollapsed && (
+                    <div className="adm-room-box__body">
+                      {section.items.length > 0 ? (
+                        <div className="adm-thumb-grid">
+                          {section.items.map((item) => {
+                            const isVideo = item.type === 'video';
+                            const imageProxyUrl = resolveDriveImageUrl(item);
+                            const videoStreamSrc = item.driveFileId
+                              ? `/api/drive/stream/${encodeURIComponent(item.driveFileId)}`
+                              : item.url || item.previewUrl;
+
+                            return (
+                              <div key={item.id} className="adm-thumb-card">
+                                <div className="adm-thumb-card__media">
+                                  {isVideo ? (
+                                    <video
+                                      src={videoStreamSrc}
+                                      poster={item.driveFileId ? imageProxyUrl : undefined}
+                                      controls
+                                      playsInline
+                                      preload="metadata"
+                                    />
+                                  ) : (
+                                    <img
+                                      src={imageProxyUrl}
+                                      alt={item.labelBn || section.titleBn}
+                                      loading="lazy"
+                                    />
+                                  )}
+
+                                  <span className="adm-thumb-card__tag">
+                                    {isVideo ? <VideoIcon size={10} /> : <PhotoIcon size={10} />}
+                                    <span>{isVideo ? 'ভিডিও' : 'ছবি'}</span>
+                                  </span>
+
+                                  <div className="adm-thumb-card__overlay">
+                                    {!isVideo && (
+                                      <button
+                                        type="button"
+                                        className="adm-icon-btn adm-icon-btn--xs"
+                                        title="বড় করে দেখুন"
+                                        onClick={() =>
+                                          setLightboxImage({
+                                            src: imageProxyUrl,
+                                            caption: item.labelBn || section.titleBn,
+                                          })
+                                        }
+                                      >
+                                        <ExpandIcon size={11} />
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      className="adm-icon-btn adm-icon-btn--xs adm-icon-btn--danger"
+                                      title="ডিলিট"
+                                      onClick={() => handleDeleteMediaItem(section, item)}
+                                    >
+                                      <TrashIcon size={11} />
+                                    </button>
+                                  </div>
+                                </div>
+
+                                <input
+                                  type="text"
+                                  value={item.labelBn || ''}
+                                  onChange={(e) =>
+                                    handleUpdateItemCaption(section.id, item.id, e.target.value)
+                                  }
+                                  placeholder="ক্যাপশন..."
+                                  className="adm-thumb-card__caption"
+                                />
+                              </div>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <p className="adm-empty-inline">
+                          কোনো ফাইল নেই — উপরের &ldquo;আপলোড&rdquo; বাটনে চাপুন।
+                        </p>
+                      )}
                     </div>
                   )}
                 </article>
@@ -1489,22 +1345,24 @@ export default function ToLetMediaTab({ initialUnitId = 'E1' }) {
         )}
       </section>
 
-      {/* Lightbox Modal for Previewing Room Photos inside Admin */}
-      {lightboxImage && (
-        <div className="adm-modal-backdrop" onClick={() => setLightboxImage(null)}>
-          <div className="adm-lightbox-box" onClick={(e) => e.stopPropagation()}>
-            <button
-              type="button"
-              className="adm-lightbox-box__close"
-              onClick={() => setLightboxImage(null)}
-            >
-              ✕ বন্ধ করুন
-            </button>
-            <img src={lightboxImage.src} alt={lightboxImage.caption} />
-            <p>{lightboxImage.caption}</p>
-          </div>
-        </div>
-      )}
+      {lightboxImage &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div className="adm-modal-backdrop" onClick={() => setLightboxImage(null)}>
+            <div className="adm-preview-lightbox" onClick={(e) => e.stopPropagation()}>
+              <button
+                type="button"
+                className="adm-icon-close"
+                onClick={() => setLightboxImage(null)}
+              >
+                <CloseIcon size={15} />
+              </button>
+              <img src={lightboxImage.src} alt={lightboxImage.caption} />
+              <p>{lightboxImage.caption}</p>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 }
